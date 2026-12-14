@@ -37,8 +37,12 @@ jobs:
         run: pytest -v
 
   integration:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     needs: [lint, test]
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -51,10 +55,13 @@ jobs:
           project-path: ./examples/demo_project
           godot-version: 4.3-stable
           duration: "2"
+          verify-checksum: "true"
+          github-annotations: "true"
           post-pr-comment: "false"
           json-out: demo-qa-report.json
           markdown-out: demo-qa-report.md
       - name: Verify real Godot integration report
+        shell: bash
         run: |
           python - << 'EOF'
           import json
@@ -77,10 +84,12 @@ jobs:
           godot-version: 4.3-stable
           duration: "2"
           input-script: ./examples/demo_project/playback.json
+          verify-checksum: "true"
           post-pr-comment: "false"
           json-out: demo-playback-report.json
           markdown-out: demo-playback-report.md
       - name: Verify real Godot playback report
+        shell: bash
         run: |
           python - << 'EOF'
           import json

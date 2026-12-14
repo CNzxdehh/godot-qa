@@ -1,7 +1,12 @@
 import json
+from pathlib import Path
 
 from godot_qa.models import DiagnosticEntry, SmokeCheckResult
-from godot_qa.reporter import render_json_report, render_markdown_report
+from godot_qa.reporter import (
+    render_github_annotations,
+    render_json_report,
+    render_markdown_report,
+)
 
 
 def test_render_json_and_markdown_reports() -> None:
@@ -34,3 +39,56 @@ def test_render_json_and_markdown_reports() -> None:
     assert "godot-qa Smoke Check: FAILED" in md
     assert "`res://main.gd:17`" in md
     assert "Division by zero" in md
+
+
+def test_render_github_annotations_maps_paths_and_escapes(tmp_path: Path) -> None:
+    project_dir = tmp_path / "examples" / "demo_project"
+    project_dir.mkdir(parents=True)
+    result = SmokeCheckResult(
+        passed=False,
+        project_dir=str(project_dir),
+        scene="res://main.tscn",
+        godot_version="4.3.stable",
+        exit_code=0,
+        duration_seconds=1.5,
+        diagnostics=[
+            DiagnosticEntry(
+                level="error",
+                category="script_error",
+                message="100% failed\nnext line",
+                source="res://scripts/player.gd",
+                line=42,
+            ),
+            DiagnosticEntry(
+                level="warning",
+                category="engine_warning",
+                message="Unused variable 'x'",
+                source=None,
+                line=None,
+            ),
+        ],
+    )
+
+    annotations = render_github_annotations(result, repo_root=tmp_path)
+    assert annotations == [
+        "::error file=examples/demo_project/scripts/player.gd,line=42,"
+        "title=godot-qa (script_error)::100%25 failed%0Anext line",
+        "::warning title=godot-qa (engine_warning)::Unused variable 'x'",
+    ]
+
+
+def test_render_github_annotations_emits_fallback_on_crash() -> None:
+    result = SmokeCheckResult(
+        passed=False,
+        project_dir="/repo/game",
+        scene=None,
+        godot_version="4.3.stable",
+        exit_code=124,
+        duration_seconds=20.0,
+        timed_out=True,
+        diagnostics=[],
+    )
+
+    annotations = render_github_annotations(result)
+    assert len(annotations) == 1
+    assert annotations[0].startswith("::error title=godot-qa::Smoke check timed out")

@@ -10,10 +10,10 @@ Existing Godot CI tools focus on exporting binaries, leaving broken scenes, miss
 
 ## Features
 
-- **Zero-Setup GitHub Action**: Automatically downloads and caches the requested Godot 4.3+ binary (`godot-version: "4.3-stable"`) on Linux and Windows runners, or uses your own `godot-bin`.
+- **Zero-Setup GitHub Action with SHA512 Verification**: Automatically downloads, verifies against Godot's official `SHA512-SUMS.txt`, and caches the requested Godot 4.3+ binary (`godot-version: "4.3-stable"`) on Linux and Windows runners, or uses your own `godot-bin`.
 - **Auto Pre-heat (`--import`)**: Automatically pre-imports project assets in clean CI environments so headless runs and exports do not crash on missing `.godot/` caches.
 - **Headless Smoke Testing**: Launches your main or target scene, parses `SCRIPT ERROR`, `ERROR:`, shader errors, and missing `ext_resource` logs into structured diagnostics, and fails CI on regressions.
-- **Sticky PR Report Comments**: Automatically posts or updates a Markdown diagnostic summary comment on pull requests (`post-pr-comment: "true"`).
+- **Sticky PR Comments & Inline Annotations**: Automatically posts or updates a Markdown diagnostic summary comment on pull requests (`post-pr-comment: "true"`) and emits inline GitHub Actions annotations (`::error` / `::warning`) via `--github-annotations` (auto-enabled on PRs).
 - **Deterministic Recording (`--write-movie` + FFmpeg)**: Local/GPU or virtual-display CLI workflow that captures fixed-FPS gameplay clips without OBS, transcodes to MP4/GIF, and extracts keyframe thumbnails.
 - **Declarative JSON Input Playback**: Replay timed keyboard, mouse click, wait, and scene-change steps via `--input-script` (JSON-only, zero runtime dependencies) using Godot's built-in `Input.parse_input_event` across Linux, Windows, and macOS.
 - **Gated Multi-Platform Export**: Reads `export_presets.cfg`, runs a smoke check gate first, and only exports release binaries when the project passes.
@@ -26,7 +26,7 @@ Existing Godot CI tools focus on exporting binaries, leaving broken scenes, miss
 Install directly from GitHub:
 
 ```bash
-pip install "git+https://github.com/CNzxdehh/godot-qa.git@v0.3.0"
+pip install "git+https://github.com/CNzxdehh/godot-qa.git@v0.3.1"
 ```
 
 Once published to PyPI:
@@ -55,6 +55,8 @@ godot-qa doctor --project ./examples/demo_project
 godot-qa check --project ./examples/demo_project --duration 3 --markdown-out qa-report.md --json-out qa-report.json
 ```
 
+Pass `--github-annotations` in CI to also emit `::error file=...,line=...::message` and `::warning` workflow annotations (omitting it keeps the CLI output unchanged).
+
 ### 4. Record deterministic gameplay footage (local / display runner)
 
 ```bash
@@ -71,7 +73,7 @@ godot-qa export --project ./path/to/game --preset "Windows Desktop" --output ./b
 
 ## GitHub Action Usage
 
-Works out of the box on a clean `ubuntu-latest` or `windows-latest` runner—no manual Godot installation step required:
+Works out of the box on clean `ubuntu-latest` and `windows-latest` runners—no manual Godot installation step required:
 
 ```yaml
 name: Godot QA
@@ -94,14 +96,24 @@ jobs:
         with:
           python-version: "3.12"
       - name: Run godot-qa
-        uses: CNzxdehh/godot-qa@v0.3.0
+        uses: CNzxdehh/godot-qa@v0.3.1
         with:
           project-path: "."
           godot-version: "4.3-stable"
           duration: "4"
+          # Optional: path to a JSON input playback script in your repository
+          # input-script: "./test/playback.json"
+          verify-checksum: "true"
+          github-annotations: "auto"
           fail-on-warning: "false"
           post-pr-comment: "true"
 ```
+
+### Checksum Verification Policy
+
+When `godot-bin` is not provided, `action.yml` downloads the requested Godot release archive and verifies its SHA512 digest against Godot's official `SHA512-SUMS.txt` (`verify-checksum: "true"` by default). If the digest mismatches, the archive is deleted and the workflow fails immediately.
+
+If you target a custom or pre-release tag that does not publish `SHA512-SUMS.txt`, verification fails closed by default. To proceed explicitly for such builds, either pass your own pre-installed `godot-bin` or set `verify-checksum: "false"` (which emits a warning annotation before extracting).
 
 ## Declarative JSON Input Playback
 
@@ -166,6 +178,7 @@ godot-qa record --project ./examples/demo_project --input-script ./examples/demo
 - **v0.1.0**: Cross-platform Python CLI (`doctor`, `check`, `record`, `export`), Godot 4 log parser, Movie Maker + FFmpeg pipeline, initial composite GitHub Action.
 - **v0.2.0**: Auto Godot 4.3+ setup & caching in `action.yml`, sticky PR Markdown report comments, real Godot 4.3 CI integration tests, Ruff lint gate, PyPI Trusted Publishing workflow, PEP 639 packaging metadata.
 - **v0.3.0**: Declarative JSON input playback scripts (`--input-script`, `validate-script`, cross-platform `SceneTree` driver, and Action support).
+- **v0.3.1**: Windows + Ubuntu real Godot 4.3 integration CI matrix, SHA512 checksum verification for auto-downloaded Godot archives, and optional `--github-annotations` workflow commands.
 - **v0.4.0**: Visual keyframe regression diffing for PRs.
 
 ## Contributing

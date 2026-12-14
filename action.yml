@@ -1,5 +1,5 @@
 name: "Godot QA"
-description: "Automated Godot 4.3+ setup, headless smoke testing, and PR Markdown report feedback"
+description: "Automated Godot 4.3+ setup, headless smoke testing, and PR feedback"
 author: "CNzxdehh"
 branding:
   icon: "check-circle"
@@ -26,6 +26,10 @@ inputs:
     description: "Explicit path to an existing Godot 4 executable (skips auto-download when set)"
     required: false
     default: ""
+  verify-checksum:
+    description: "Verify auto-downloaded Godot archive against official SHA512-SUMS.txt (true/false)"
+    required: false
+    default: "true"
   fail-on-warning:
     description: "Fail the check if Godot emits warnings"
     required: false
@@ -34,6 +38,10 @@ inputs:
     description: "Optional path to a declarative JSON input playback script"
     required: false
     default: ""
+  github-annotations:
+    description: "Emit GitHub Actions workflow annotations (auto enables on pull_request, or true/false)"
+    required: false
+    default: "auto"
   post-pr-comment:
     description: "Post or update the Markdown report as a pull request comment (requires pull-requests: write)"
     required: false
@@ -71,76 +79,172 @@ runs:
         path: ${{ runner.temp }}/godot-qa-engine/${{ inputs.godot-version }}
         key: godot-qa-engine-${{ runner.os }}-${{ inputs.godot-version }}
 
+    - name: Install godot-qa
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+      run: python -m pip install --upgrade "$ACTION_PATH"
+
     - name: Setup Godot 4 binary
       id: setup-godot
       shell: bash
+      env:
+        INPUT_GODOT_BIN: ${{ inputs.godot-bin }}
+        INPUT_GODOT_VERSION: ${{ inputs.godot-version }}
+        INPUT_VERIFY_CHECKSUM: ${{ inputs.verify-checksum }}
       run: |
-        set -euo pipefail
-        if [ -n "${{ inputs.godot-bin }}" ]; then
-          if [ ! -f "${{ inputs.godot-bin }}" ] && ! command -v "${{ inputs.godot-bin }}" >/dev/null 2>&1; then
-            echo "::error::Specified godot-bin not found: ${{ inputs.godot-bin }}"
-            exit 1
-          fi
-          echo "godot-bin=${{ inputs.godot-bin }}" >> "$GITHUB_OUTPUT"
-          exit 0
-        fi
+        python - << 'EOF'
+        import os
+        import shutil
+        import sys
+        import urllib.error
+        import urllib.request
+        import zipfile
+        from pathlib import Path
 
-        VER="${{ inputs.godot-version }}"
-        INSTALL_DIR="${RUNNER_TEMP}/godot-qa-engine/${VER}"
-        mkdir -p "${INSTALL_DIR}"
+        from godot_qa.checksum import ChecksumVerificationError, verify_archive_sha512
 
-        if [ "${RUNNER_OS}" = "Linux" ]; then
-          BIN_NAME="Godot_v${VER}_linux.x86_64"
-          ZIP_NAME="${BIN_NAME}.zip"
-          BIN_PATH="${INSTALL_DIR}/${BIN_NAME}"
-        elif [ "${RUNNER_OS}" = "Windows" ]; then
-          BIN_NAME="Godot_v${VER}_win64_console.exe"
-          ZIP_NAME="Godot_v${VER}_win64.exe.zip"
-          BIN_PATH="${INSTALL_DIR}/${BIN_NAME}"
-        else
-          echo "::error::Auto-download supports Linux and Windows runners. Pass godot-bin on ${RUNNER_OS}."
-          exit 1
-        fi
+        github_output = Path(os.environ["GITHUB_OUTPUT"])
+        explicit_bin = os.environ.get("INPUT_GODOT_BIN", "").strip()
 
-        if [ ! -f "${BIN_PATH}" ]; then
-          URL="https://github.com/godotengine/godot/releases/download/${VER}/${ZIP_NAME}"
-          echo "Downloading Godot ${VER} from ${URL}..."
-          curl -fsSL -o "${INSTALL_DIR}/${ZIP_NAME}" "${URL}"
-          unzip -oq "${INSTALL_DIR}/${ZIP_NAME}" -d "${INSTALL_DIR}"
-          rm -f "${INSTALL_DIR}/${ZIP_NAME}"
-          chmod +x "${BIN_PATH}" 2>/dev/null || true
-        fi
+        def write_output(key: str, value: str) -> None:
+            with github_output.open("a", encoding="utf-8") as fh:
+                fh.write(f"{key}={value}\n")
 
-        echo "godot-bin=${BIN_PATH}" >> "$GITHUB_OUTPUT"
+        if explicit_bin:
+            if not Path(explicit_bin).is_file() and not shutil.which(explicit_bin):
+                print(f"::error::Specified godot-bin not found: {explicit_bin}")
+                sys.exit(1)
+            write_output("godot-bin", explicit_bin)
+            sys.exit(0)
 
-    - name: Install godot-qa
-      shell: bash
-      run: python -m pip install --upgrade "${{ github.action_path }}"
+        verify_raw = os.environ.get("INPUT_VERIFY_CHECKSUM", "true").strip().lower()
+        if verify_raw not in ("true", "false"):
+            print(
+                f"::error::Invalid verify-checksum value '{verify_raw}'. "
+                "Expected 'true' or 'false'."
+            )
+            sys.exit(1)
+        verify_checksum = verify_raw == "true"
+
+        ver = os.environ["INPUT_GODOT_VERSION"].strip()
+        runner_os = os.environ.get("RUNNER_OS", "")
+        install_dir = Path(os.environ["RUNNER_TEMP"]) / "godot-qa-engine" / ver
+        install_dir.mkdir(parents=True, exist_ok=True)
+
+        if runner_os == "Linux":
+            bin_name = f"Godot_v{ver}_linux.x86_64"
+            zip_name = f"{bin_name}.zip"
+        elif runner_os == "Windows":
+            bin_name = f"Godot_v{ver}_win64_console.exe"
+            zip_name = f"Godot_v{ver}_win64.exe.zip"
+        else:
+            print(
+                f"::error::Auto-download supports Linux and Windows runners. "
+                f"Pass godot-bin on {runner_os}."
+            )
+            sys.exit(1)
+
+        bin_path = install_dir / bin_name
+        if not bin_path.is_file():
+            base_url = f"https://github.com/godotengine/godot/releases/download/{ver}"
+            zip_url = f"{base_url}/{zip_name}"
+            zip_path = install_dir / zip_name
+            headers = {"User-Agent": "godot-qa-action"}
+
+            print(f"Downloading Godot {ver} from {zip_url}...")
+            try:
+                req = urllib.request.Request(zip_url, headers=headers)
+                with urllib.request.urlopen(req, timeout=180) as resp, zip_path.open("wb") as out:
+                    shutil.copyfileobj(resp, out)
+            except (urllib.error.URLError, OSError) as exc:
+                zip_path.unlink(missing_ok=True)
+                print(f"::error::Failed to download Godot archive {zip_url}: {exc}")
+                sys.exit(1)
+
+            if verify_checksum:
+                sums_url = f"{base_url}/SHA512-SUMS.txt"
+                print(f"Verifying SHA512 checksum against {sums_url}...")
+                try:
+                    req = urllib.request.Request(sums_url, headers=headers)
+                    with urllib.request.urlopen(req, timeout=60) as resp:
+                        sums_text = resp.read().decode("utf-8", errors="replace")
+                except (urllib.error.URLError, OSError) as exc:
+                    zip_path.unlink(missing_ok=True)
+                    print(
+                        f"::error::Failed to fetch {sums_url} ({exc}). "
+                        "Checksum verification is enabled by default; set verify-checksum: "
+                        "'false' or provide godot-bin for releases without SHA512-SUMS.txt."
+                    )
+                    sys.exit(1)
+
+                try:
+                    digest = verify_archive_sha512(
+                        zip_path, sums_text, expected_filename=zip_name
+                    )
+                except ChecksumVerificationError as exc:
+                    zip_path.unlink(missing_ok=True)
+                    print(f"::error::{exc}")
+                    sys.exit(1)
+                print(f"Verified SHA512 checksum for {zip_name}: {digest}")
+            else:
+                print(
+                    "::warning::Skipping SHA512 checksum verification because "
+                    "verify-checksum is false."
+                )
+
+            with zipfile.ZipFile(zip_path, "r") as zf:
+                zf.extractall(install_dir)
+            zip_path.unlink(missing_ok=True)
+
+            if runner_os == "Linux" and bin_path.is_file():
+                os.chmod(bin_path, 0o755)
+
+            if not bin_path.is_file():
+                print(f"::error::Expected Godot binary not found after extraction: {bin_path}")
+                sys.exit(1)
+
+        write_output("godot-bin", str(bin_path))
+        EOF
 
     - name: Run godot-qa check
       id: run-qa
       shell: bash
+      env:
+        INPUT_PROJECT_PATH: ${{ inputs.project-path }}
+        INPUT_SCENE: ${{ inputs.scene }}
+        INPUT_DURATION: ${{ inputs.duration }}
+        INPUT_GODOT_BIN: ${{ steps.setup-godot.outputs.godot-bin }}
+        INPUT_FAIL_ON_WARNING: ${{ inputs.fail-on-warning }}
+        INPUT_INPUT_SCRIPT: ${{ inputs.input-script }}
+        INPUT_GITHUB_ANNOTATIONS: ${{ inputs.github-annotations }}
+        INPUT_JSON_OUT: ${{ inputs.json-out }}
+        INPUT_MARKDOWN_OUT: ${{ inputs.markdown-out }}
+        EVENT_NAME: ${{ github.event_name }}
       run: |
         set +e
         ARGS=(
           check
-          --project "${{ inputs.project-path }}"
-          --duration "${{ inputs.duration }}"
-          --godot-bin "${{ steps.setup-godot.outputs.godot-bin }}"
-          --json-out "${{ inputs.json-out }}"
-          --markdown-out "${{ inputs.markdown-out }}"
+          --project "$INPUT_PROJECT_PATH"
+          --duration "$INPUT_DURATION"
+          --godot-bin "$INPUT_GODOT_BIN"
+          --json-out "$INPUT_JSON_OUT"
+          --markdown-out "$INPUT_MARKDOWN_OUT"
         )
-        if [ -n "${{ inputs.scene }}" ]; then
-          ARGS+=(--scene "${{ inputs.scene }}")
+        if [ -n "$INPUT_SCENE" ]; then
+          ARGS+=(--scene "$INPUT_SCENE")
         fi
-        if [ "${{ inputs.fail-on-warning }}" = "true" ]; then
+        if [ "$INPUT_FAIL_ON_WARNING" = "true" ]; then
           ARGS+=(--fail-on-warning)
         fi
-        if [ -n "${{ inputs.input-script }}" ]; then
-          ARGS+=(--input-script "${{ inputs.input-script }}")
+        if [ -n "$INPUT_INPUT_SCRIPT" ]; then
+          ARGS+=(--input-script "$INPUT_INPUT_SCRIPT")
+        fi
+        if [ "$INPUT_GITHUB_ANNOTATIONS" = "true" ] || { [ "$INPUT_GITHUB_ANNOTATIONS" = "auto" ] && [ "$EVENT_NAME" = "pull_request" ]; }; then
+          ARGS+=(--github-annotations)
         fi
 
-        godot-qa "${ARGS[@]}"
+        python -m godot_qa.cli "${ARGS[@]}"
         RC=$?
         if [ "$RC" -eq 0 ]; then
           echo "passed=true" >> "$GITHUB_OUTPUT"

@@ -2,11 +2,11 @@ import json
 from pathlib import Path
 
 from godot_qa import __version__, cli
-from godot_qa.models import SmokeCheckResult
+from godot_qa.models import DiagnosticEntry, SmokeCheckResult
 
 
 def test_version_constant() -> None:
-    assert __version__ == "0.3.0"
+    assert __version__ == "0.3.1"
 
 
 def test_doctor_json_mode(tmp_path: Path, monkeypatch, capsys) -> None:
@@ -22,7 +22,7 @@ def test_doctor_json_mode(tmp_path: Path, monkeypatch, capsys) -> None:
     assert payload["godot_supported"] is True
 
 
-def test_check_command_writes_reports(tmp_path: Path, monkeypatch) -> None:
+def test_check_command_writes_reports(tmp_path: Path, monkeypatch, capsys) -> None:
     json_out = tmp_path / "out.json"
     md_out = tmp_path / "out.md"
 
@@ -37,6 +37,15 @@ def test_check_command_writes_reports(tmp_path: Path, monkeypatch) -> None:
             godot_version="4.3.stable",
             exit_code=0,
             duration_seconds=1.2,
+            diagnostics=[
+                DiagnosticEntry(
+                    level="warning",
+                    category="engine_warning",
+                    message="Minor warning",
+                    source="res://main.gd",
+                    line=5,
+                )
+            ],
         ),
     )
 
@@ -52,8 +61,44 @@ def test_check_command_writes_reports(tmp_path: Path, monkeypatch) -> None:
         ]
     )
     assert rc == 0
+    out = capsys.readouterr().out
+    assert "::warning" not in out
     assert json_out.is_file()
     assert md_out.is_file()
     md_text = md_out.read_text(encoding="utf-8")
     assert "<!-- godot-qa-report -->" in md_text
     assert "PASSED" in md_text
+
+
+def test_check_command_emits_github_annotations_when_enabled(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    monkeypatch.setattr(cli, "_require_godot", lambda _p=None: "/usr/bin/godot4")
+    monkeypatch.setattr(
+        cli,
+        "run_smoke_check",
+        lambda *_a, **_kw: SmokeCheckResult(
+            passed=False,
+            project_dir=str(tmp_path),
+            scene="res://main.tscn",
+            godot_version="4.3.stable",
+            exit_code=0,
+            duration_seconds=0.8,
+            diagnostics=[
+                DiagnosticEntry(
+                    level="error",
+                    category="script_error",
+                    message="Division by zero",
+                    source="res://main.gd",
+                    line=12,
+                )
+            ],
+        ),
+    )
+
+    rc = cli.main(["check", "--project", str(tmp_path), "--github-annotations"])
+    assert rc == 1
+    out = capsys.readouterr().out
+    assert "[godot-qa] FAILED" in out
+    assert "::error file=" in out
+    assert "line=12,title=godot-qa (script_error)::Division by zero" in out

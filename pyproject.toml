@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "godot-qa"
-version = "0.3.0"
+version = "0.3.1"
 description = "Automated smoke testing, deterministic Movie Maker recording, and PR feedback CLI & GitHub Action for Godot 4.3+"
 readme = "README.md"
 license = "MIT"

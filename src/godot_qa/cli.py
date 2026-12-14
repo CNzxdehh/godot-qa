@@ -19,7 +19,7 @@ from godot_qa.exporter import parse_export_presets, run_gated_export
 from godot_qa.models import DoctorResult
 from godot_qa.playback import PlaybackScriptError, load_playback_script
 from godot_qa.recorder import record_movie
-from godot_qa.reporter import write_reports
+from godot_qa.reporter import render_github_annotations, write_reports
 from godot_qa.runner import run_smoke_check
 
 
@@ -65,6 +65,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_chk.add_argument(
         "--input-script", default=None, help="Path to declarative JSON playback script."
+    )
+    p_chk.add_argument(
+        "--github-annotations",
+        action="store_true",
+        help="Emit GitHub Actions workflow annotations (::error / ::warning) for diagnostics.",
     )
     p_chk.add_argument("--json-out", default=None, help="Write structured JSON report to path.")
     p_chk.add_argument("--markdown-out", default=None, help="Write PR Markdown report to path.")
@@ -182,6 +187,9 @@ def main(argv: list[str] | None = None) -> int:
             f"[godot-qa] {status} | errors={result.error_count} warnings={result.warning_count} "
             f"exit={result.exit_code} duration={result.duration_seconds:.2f}s"
         )
+        if args.github_annotations:
+            for annotation in render_github_annotations(result, repo_root=Path.cwd()):
+                print(annotation)
         return 0 if result.passed else 1
 
     if args.command == "record":

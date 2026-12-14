@@ -2,6 +2,18 @@
 
 All notable changes to `godot-qa` will be documented in this file.
 
+## [0.3.1] - 2026-12-14
+
+### Added
+- SHA512 integrity verification for auto-downloaded Godot archives in `action.yml` against official `SHA512-SUMS.txt` (`verify-checksum: "true"` by default, fail-closed on mismatch or missing checksum file; explicit opt-out via `verify-checksum: "false"` or `godot-bin`), backed by stdlib-only `src/godot_qa/checksum.py`.
+- Optional `--github-annotations` CLI flag on `godot-qa check` (and `github-annotations` Action input defaulting to `"auto"`, auto-enabled on `pull_request` events) to emit `::error` / `::warning` workflow annotations with repo-relative file paths and line numbers while keeping default CLI output unchanged.
+- Windows + Ubuntu real Godot 4.3-stable integration test matrix in `.github/workflows/ci.yml` covering auto-download, SHA512 verification, headless `check`, and declarative JSON `input-script` playback.
+- Unit tests for SHA512 verification (`tests/test_checksum.py`), GitHub Actions annotations (`tests/test_reporter.py`), and `--github-annotations` CLI behavior (`tests/test_cli.py`).
+
+### Fixed
+- Hardened `action.yml` and `.github/workflows/ci.yml` for Windows Git Bash compatibility by passing Action inputs via environment variables, performing archive download/verification/extraction with Python stdlib (`urllib`, `hashlib`, `zipfile`), invoking `python -m godot_qa.cli`, and setting explicit `shell: bash` on CI verification steps.
+- Updated `README.md` Action example to demonstrate `input-script`, `verify-checksum`, and `github-annotations`.
+
 ## [0.3.0] - 2026-12-14
 
 ### Added
