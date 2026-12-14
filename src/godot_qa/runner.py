@@ -114,6 +114,9 @@ def run_smoke_check(
     base_cmd = [godot_bin, "--path", str(resolved_dir)]
     if headless:
         base_cmd.append("--headless")
+    if planned_captures:
+        # Capture runs are visual-only; Dummy audio avoids CI/Xvfb audio-device startup errors.
+        base_cmd.extend(["--audio-driver", "Dummy"])
     base_cmd.extend(["--fixed-fps", str(fps), "--quit-after", str(frames)])
 
     start = time.monotonic()

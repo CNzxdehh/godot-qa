@@ -177,6 +177,7 @@ jobs:
             --capture-at 0.3,0.9 \
             --capture-dir ./ci-captures \
             --godot-bin "$GODOT_BIN" \
+            --github-annotations \
             --json-out demo-capture-report.json
           python - << 'EOF'
           import json

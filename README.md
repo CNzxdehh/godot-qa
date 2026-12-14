@@ -66,7 +66,7 @@ To capture timed PNG screenshots during a windowed run (or under `xvfb-run` on h
 godot-qa check --project ./examples/demo_project --no-headless --duration 2 --capture-at 0.2,1.0 --capture-dir ./artifacts/screens
 ```
 
-*Display requirement: Godot 4.3 `--headless` mode does not render viewport frames and hangs on `frame_post_draw`. Requesting `--capture-at` (or `capture_at` in `godot-qa.json`) while headless fails fast with an explicit error prompting for `--no-headless` (`"headless": false`). On Windows, run `--no-headless` directly in a desktop session; on headless Linux, wrap with `xvfb-run -a`. Capture also works together with `--input-script` during playback.*
+*Display requirement: Godot 4.3 `--headless` mode does not render viewport frames and hangs on `frame_post_draw`. Requesting `--capture-at` (or `capture_at` in `godot-qa.json`) while headless fails fast with an explicit error prompting for `--no-headless` (`"headless": false`). On Windows, run `--no-headless` directly in a desktop session; on headless Linux, wrap with `xvfb-run -a`. Capture also works together with `--input-script` during playback, and capture runs use Godot's Dummy audio driver to avoid audio-device startup errors in CI.*
 
 ### 4. Record deterministic gameplay footage (local / display runner)
 

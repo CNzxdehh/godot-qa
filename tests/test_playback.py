@@ -187,6 +187,7 @@ def test_run_smoke_check_capture_headless_guard_and_verification(
 
     def fake_run(cmd, **_kwargs):
         assert "--headless" not in cmd
+        assert "--audio-driver" in cmd
         assert "--script" in cmd
         (cap_dir / "capture_01_000200ms.png").write_bytes(b"PNG")
         return SimpleNamespace(returncode=0, stdout="[godot-qa-capture] saved\n", stderr="")

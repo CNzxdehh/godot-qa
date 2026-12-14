@@ -8,6 +8,7 @@ All notable changes to `godot-qa` will be documented in this file.
 - Automated keyframe screenshot capture for `godot-qa check` (`--capture-at`, `--capture-dir`) and `godot-qa suite` (`capture_at`, `capture_dir` in `godot-qa.json` defaults or per-test entries) using Godot's `SceneTree` `RenderingServer.frame_post_draw` + `root.get_texture().get_image().save_png()`.
 - Explicit fail-fast headless guard: requesting screenshot capture without `--no-headless` (or `"headless": false` in `godot-qa.json`) exits with a clear error instead of hanging or producing blank images; missing expected PNGs are surfaced as `capture_error` diagnostics.
 - `captured_images` field in `SmokeCheckResult` and `SuiteCaseResult` JSON reports, plus a `### Captured Screenshots` section in suite Markdown reports.
+- Capture runs use Godot's `Dummy` audio driver to avoid audio-device startup errors in windowed CI/xvfb environments.
 - Real Godot 4.3-stable non-black PNG capture verification under `xvfb-run` on `ubuntu-latest` in `.github/workflows/ci.yml` (preserving default headless CI checks on Ubuntu and Windows) and unit tests in `tests/test_playback.py`, `tests/test_cli.py`, and `tests/test_suite.py`.
 
 ## [0.7.0] - 2026-12-15
