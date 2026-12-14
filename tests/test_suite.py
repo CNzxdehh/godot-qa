@@ -175,3 +175,19 @@ def test_suite_cli_subcommand_writes_reports(tmp_path: Path, monkeypatch, capsys
     payload = json.loads(json_out.read_text(encoding="utf-8"))
     assert payload["passed"] is True and payload["total_tests"] == 1
     assert "godot-qa Suite: PASSED (1/1 passed)" in md_out.read_text(encoding="utf-8")
+
+
+def test_action_yml_suite_integration_wiring() -> None:
+    action_text = (Path(__file__).resolve().parent.parent / "action.yml").read_text(
+        encoding="utf-8"
+    )
+    assert "suite-config:" in action_text
+    assert "suite-artifact-name:" in action_text
+    assert "python -m godot_qa.cli suite" in action_text
+    assert "if: ${{ inputs.suite-config == '' }}" in action_text
+    assert "if: ${{ inputs.suite-config != '' }}" in action_text
+    assert "if: ${{ always() && inputs.suite-config != '' }}" in action_text
+    assert "INPUT_SUITE_CONFIG" in action_text
+    assert "steps.run-suite.outputs.passed" in action_text
+    assert "<!-- godot-qa-suite-report -->" in action_text
+    assert "<!-- godot-qa-report -->" in action_text

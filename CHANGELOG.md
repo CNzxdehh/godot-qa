@@ -2,6 +2,13 @@
 
 All notable changes to `godot-qa` will be documented in this file.
 
+## [0.7.0] - 2026-12-15
+
+### Added
+- Integrated `godot-qa suite` into `action.yml` via `suite-config` and `suite-artifact-name` inputs, running batch multi-scene suites when `suite-config` is set (skipping single-scene `check`/`visual-diff` steps) while keeping existing single-scene and visual-diff behavior unchanged when omitted.
+- Automatic artifact upload of suite JSON and Markdown reports via `actions/upload-artifact@v4`, and mode-aware sticky PR comments using `<!-- godot-qa-suite-report -->` in suite mode vs `<!-- godot-qa-report -->` in single-check mode.
+- End-to-end Action `suite-config` integration test on both `ubuntu-latest` and `windows-latest` in `.github/workflows/ci.yml` plus Action wiring unit test in `tests/test_suite.py`.
+
 ## [0.6.0] - 2026-12-15
 
 ### Added
