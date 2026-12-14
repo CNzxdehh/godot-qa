@@ -1,7 +1,9 @@
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+from godot_qa import engine
 from godot_qa.engine import is_supported_godot_version, parse_godot_version, validate_project_dir
 
 
@@ -26,3 +28,17 @@ def test_validate_project_dir(tmp_path: Path) -> None:
 
     (tmp_path / "project.godot").write_text("config_version=5\n", encoding="utf-8")
     assert validate_project_dir(tmp_path) == tmp_path.resolve()
+
+
+def test_godot_version_output_is_decoded_as_utf8(monkeypatch) -> None:
+    seen_kwargs: dict[str, object] = {}
+
+    def fake_run(cmd, **kwargs):
+        seen_kwargs.update(kwargs)
+        return SimpleNamespace(returncode=0, stdout="4.3.stable.official\n", stderr="")
+
+    monkeypatch.setattr(engine.subprocess, "run", fake_run)
+
+    assert engine.get_godot_version_string("/usr/bin/godot4") == "4.3.stable.official"
+    assert seen_kwargs["encoding"] == "utf-8"
+    assert seen_kwargs["errors"] == "replace"

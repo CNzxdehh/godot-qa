@@ -17,6 +17,7 @@ def render_markdown_report(result: SmokeCheckResult) -> str:
     """Render a concise GitHub PR comment Markdown report."""
     status_label = "PASSED" if result.passed else "FAILED"
     lines = [
+        "<!-- godot-qa-report -->",
         f"## godot-qa Smoke Check: {status_label}",
         "",
         "| Metric | Value |",
@@ -40,7 +41,12 @@ def render_markdown_report(result: SmokeCheckResult) -> str:
             ]
         )
         for diag in result.diagnostics:
-            loc = f"`{diag.source}:{diag.line}`" if diag.source and diag.line else (f"`{diag.source}`" if diag.source else "-")
+            if diag.source and diag.line:
+                loc = f"`{diag.source}:{diag.line}`"
+            elif diag.source:
+                loc = f"`{diag.source}`"
+            else:
+                loc = "-"
             safe_msg = diag.message.replace("|", "\\|")
             lines.append(f"| `{diag.level}` | `{diag.category}` | {loc} | {safe_msg} |")
         lines.append("")

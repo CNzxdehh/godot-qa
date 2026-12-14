@@ -1,8 +1,12 @@
 import json
 from pathlib import Path
 
-from godot_qa import cli
+from godot_qa import __version__, cli
 from godot_qa.models import SmokeCheckResult
+
+
+def test_version_constant() -> None:
+    assert __version__ == "0.2.0"
 
 
 def test_doctor_json_mode(tmp_path: Path, monkeypatch, capsys) -> None:
@@ -50,4 +54,6 @@ def test_check_command_writes_reports(tmp_path: Path, monkeypatch) -> None:
     assert rc == 0
     assert json_out.is_file()
     assert md_out.is_file()
-    assert "PASSED" in md_out.read_text(encoding="utf-8")
+    md_text = md_out.read_text(encoding="utf-8")
+    assert "<!-- godot-qa-report -->" in md_text
+    assert "PASSED" in md_text

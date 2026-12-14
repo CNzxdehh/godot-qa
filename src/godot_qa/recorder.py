@@ -28,7 +28,7 @@ def record_movie(
     target.parent.mkdir(parents=True, exist_ok=True)
 
     raw_avi = target.with_suffix(".avi")
-    frames = max(1, int(round(duration * fps)))
+    frames = max(1, round(duration * fps))
 
     cmd = [
         godot_bin,
@@ -46,7 +46,14 @@ def record_movie(
     if scene:
         cmd.append(scene)
 
-    proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    proc = subprocess.run(
+        cmd,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
     if proc.returncode != 0 or not raw_avi.is_file():
         err = (proc.stderr or proc.stdout or "Godot Movie Maker failed").strip()
         return RecordResult(
@@ -80,6 +87,8 @@ def record_movie(
             ],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             check=False,
         )
         if mp4_proc.returncode == 0 and mp4_target.is_file():
@@ -87,6 +96,10 @@ def record_movie(
 
         if make_gif:
             gif_target = target.with_suffix(".gif")
+            gif_filter = (
+                f"fps={min(fps, 15)},scale=720:-1:flags=lanczos,"
+                "split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse"
+            )
             gif_proc = subprocess.run(
                 [
                     ffmpeg,
@@ -94,11 +107,13 @@ def record_movie(
                     "-i",
                     str(raw_avi),
                     "-vf",
-                    f"fps={min(fps, 15)},scale=720:-1:flags=lanczos,split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse",
+                    gif_filter,
                     str(gif_target),
                 ],
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 check=False,
             )
             if gif_proc.returncode == 0 and gif_target.is_file():
@@ -121,6 +136,8 @@ def record_movie(
                 ],
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 check=False,
             )
             if png_proc.returncode == 0 and png_target.is_file():

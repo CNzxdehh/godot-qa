@@ -82,18 +82,29 @@ def run_gated_export(
             preheat=True,
         )
         if not smoke_result.passed:
+            msg = (
+                f"Export blocked by failed smoke check "
+                f"({smoke_result.error_count} error(s))."
+            )
             return ExportResult(
                 success=False,
                 preset_name=preset_name,
                 output_path=str(out_file),
                 smoke_check=smoke_result,
                 exit_code=1,
-                error_message=f"Export blocked by failed smoke check ({smoke_result.error_count} error(s)).",
+                error_message=msg,
             )
 
     flag = "--export-debug" if debug else "--export-release"
     cmd = [godot_bin, "--headless", "--path", str(resolved_dir), flag, preset_name, str(out_file)]
-    proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    proc = subprocess.run(
+        cmd,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
 
     if proc.returncode != 0:
         err = (proc.stderr or proc.stdout or "Godot export failed").strip()

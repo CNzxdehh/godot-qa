@@ -65,6 +65,8 @@ def get_godot_version_string(godot_bin: str, timeout: int = 15) -> str:
         [godot_bin, "--version"],
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         timeout=timeout,
         check=False,
     )

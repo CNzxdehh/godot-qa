@@ -18,6 +18,8 @@ def preheat_import(godot_bin: str, project_dir: Path, timeout: int = 120) -> tup
         cmd,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         timeout=timeout,
         check=False,
     )
@@ -46,7 +48,7 @@ def run_smoke_check(
         preheat_import(godot_bin, resolved_dir)
         preheated = True
 
-    frames = max(1, int(round(duration * fps)))
+    frames = max(1, round(duration * fps))
     cmd = [godot_bin, "--path", str(resolved_dir)]
     if headless:
         cmd.append("--headless")
@@ -67,6 +69,8 @@ def run_smoke_check(
             cmd,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=hard_timeout,
             check=False,
         )
@@ -75,8 +79,16 @@ def run_smoke_check(
     except subprocess.TimeoutExpired as exc:
         timed_out = True
         exit_code = 124
-        out = exc.stdout.decode("utf-8", errors="replace") if isinstance(exc.stdout, bytes) else (exc.stdout or "")
-        err = exc.stderr.decode("utf-8", errors="replace") if isinstance(exc.stderr, bytes) else (exc.stderr or "")
+        out = (
+            exc.stdout.decode("utf-8", errors="replace")
+            if isinstance(exc.stdout, bytes)
+            else (exc.stdout or "")
+        )
+        err = (
+            exc.stderr.decode("utf-8", errors="replace")
+            if isinstance(exc.stderr, bytes)
+            else (exc.stderr or "")
+        )
         combined_output = f"{out}\n{err}".strip()
 
     elapsed = time.monotonic() - start

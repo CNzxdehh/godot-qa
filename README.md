@@ -4,15 +4,17 @@
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
 [![Godot 4.3+](https://img.shields.io/badge/Godot-4.3+-478cbf.svg)](https://godotengine.org/)
 
-**Automated smoke testing, deterministic Movie Maker recording, and PR visual feedback CLI & GitHub Action for Godot 4.3+.**
+**Automated smoke testing, deterministic Movie Maker recording, and PR report feedback CLI & GitHub Action for Godot 4.3+.**
 
-Existing Godot CI tools focus on exporting binaries, leaving broken scenes, missing `.godot/` import caches, script errors, and UI regressions undetected until someone opens the build manually. `godot-qa` closes that loop—for both human indie developers and AI coding agents (such as Codex or Claude Code).
+Existing Godot CI tools focus on exporting binaries, leaving broken scenes, missing `.godot/` import caches, script errors, and runtime regressions undetected until someone opens the build manually. `godot-qa` closes that loop—for both human indie developers and AI coding agents (such as Codex or Claude Code).
 
 ## Features
 
-- **Auto Pre-heat (`--import`)**: Automatically pre-imports project assets in clean CI environments so headless runs and exports don't crash on missing `.godot/` caches.
+- **Zero-Setup GitHub Action**: Automatically downloads and caches the requested Godot 4.3+ binary (`godot-version: "4.3-stable"`) on Linux and Windows runners, or uses your own `godot-bin`.
+- **Auto Pre-heat (`--import`)**: Automatically pre-imports project assets in clean CI environments so headless runs and exports do not crash on missing `.godot/` caches.
 - **Headless Smoke Testing**: Launches your main or target scene, parses `SCRIPT ERROR`, `ERROR:`, shader errors, and missing `ext_resource` logs into structured diagnostics, and fails CI on regressions.
-- **Deterministic Recording (`--write-movie` + FFmpeg)**: Captures fixed-FPS gameplay clips without OBS or dropped frames, transcodes to lightweight MP4/GIF, and extracts keyframe thumbnails.
+- **Sticky PR Report Comments**: Automatically posts or updates a Markdown diagnostic summary comment on pull requests (`post-pr-comment: "true"`).
+- **Deterministic Recording (`--write-movie` + FFmpeg)**: Local/GPU or virtual-display CLI workflow that captures fixed-FPS gameplay clips without OBS, transcodes to MP4/GIF, and extracts keyframe thumbnails.
 - **Gated Multi-Platform Export**: Reads `export_presets.cfg`, runs a smoke check gate first, and only exports release binaries when the project passes.
 - **Structured Reports for Humans & AI Agents**: Outputs both GitHub-flavored Markdown (for PR comments) and machine-readable JSON (for automated triage and agent feedback loops).
 
@@ -20,11 +22,19 @@ Existing Godot CI tools focus on exporting binaries, leaving broken scenes, miss
 
 ### 1. Install
 
+Install directly from GitHub:
+
+```bash
+pip install "git+https://github.com/CNzxdehh/godot-qa.git@v0.2.0"
+```
+
+Once published to PyPI:
+
 ```bash
 pip install godot-qa
 ```
 
-Or install from source:
+Or install locally for development:
 
 ```bash
 git clone https://github.com/CNzxdehh/godot-qa.git
@@ -44,11 +54,13 @@ godot-qa doctor --project ./examples/demo_project
 godot-qa check --project ./examples/demo_project --duration 3 --markdown-out qa-report.md --json-out qa-report.json
 ```
 
-### 4. Record deterministic gameplay footage
+### 4. Record deterministic gameplay footage (local / display runner)
 
 ```bash
 godot-qa record --project ./examples/demo_project --duration 5 --fps 30 --gif --output ./artifacts/demo.mp4
 ```
+
+*Note: Godot's `--write-movie` requires a display or virtual framebuffer (e.g. `xvfb-run` on Linux). Headless CI smoke checks (`godot-qa check`) run without a display.*
 
 ### 5. Run a gated export
 
@@ -58,7 +70,7 @@ godot-qa export --project ./path/to/game --preset "Windows Desktop" --output ./b
 
 ## GitHub Action Usage
 
-Add `.github/workflows/godot-qa.yml` to your Godot 4 repository:
+Works out of the box on a clean `ubuntu-latest` or `windows-latest` runner—no manual Godot installation step required:
 
 ```yaml
 name: Godot QA
@@ -67,6 +79,10 @@ on:
   pull_request:
   push:
     branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: write
 
 jobs:
   smoke-test:
@@ -77,11 +93,13 @@ jobs:
         with:
           python-version: "3.12"
       - name: Run godot-qa
-        uses: CNzxdehh/godot-qa@v0.1.0
+        uses: CNzxdehh/godot-qa@v0.2.0
         with:
           project-path: "."
+          godot-version: "4.3-stable"
           duration: "4"
           fail-on-warning: "false"
+          post-pr-comment: "true"
 ```
 
 ## JSON Report Format (Agent-Friendly)
@@ -96,6 +114,8 @@ jobs:
   "godot_version": "4.3.stable.official",
   "exit_code": 0,
   "duration_seconds": 3.12,
+  "preheated": true,
+  "timed_out": false,
   "error_count": 1,
   "warning_count": 0,
   "diagnostics": [
@@ -110,11 +130,19 @@ jobs:
 }
 ```
 
+## Enabling PyPI Trusted Publishing (Maintainers)
+
+`.github/workflows/release.yml` includes a `publish-pypi` job using OIDC Trusted Publishing (no PyPI API token required):
+
+1. On [PyPI](https://pypi.org/manage/account/publishing/), add a pending publisher for owner `CNzxdehh`, repository `godot-qa`, workflow `release.yml`, environment `pypi`.
+2. In GitHub repository settings, create an environment named `pypi` and add a repository variable `ENABLE_PYPI_PUBLISH` set to `true`.
+3. Push any `v*` tag to build, create the GitHub Release, and publish automatically to PyPI.
+
 ## Roadmap
 
-- **v0.1.0**: Cross-platform Python CLI (`doctor`, `check`, `record`, `export`), Godot 4 log parser, Movie Maker + FFmpeg pipeline, GitHub Action.
-- **v0.2.0**: Declarative input playback scripts (JSON/YAML) for automated UI button clicks and gameplay paths.
-- **v0.3.0**: Visual regression diffing against baseline keyframes directly in PR comments.
+- **v0.1.0**: Cross-platform Python CLI (`doctor`, `check`, `record`, `export`), Godot 4 log parser, Movie Maker + FFmpeg pipeline, initial composite GitHub Action.
+- **v0.2.0**: Auto Godot 4.3+ setup & caching in `action.yml`, sticky PR Markdown report comments, real Godot 4.3 CI integration tests, Ruff lint gate, PyPI Trusted Publishing workflow, PEP 639 packaging metadata.
+- **v0.3.0**: Declarative input playback scripts (JSON/YAML) and visual keyframe diffing for PRs.
 
 ## Contributing
 

@@ -31,11 +31,15 @@ def parse_godot_logs(log_text: str) -> list[DiagnosticEntry]:
             entry = DiagnosticEntry(level="error", category="engine_error", message=msg)
         elif stripped.startswith("ERROR:"):
             msg = stripped.removeprefix("ERROR:").strip()
-            category = "resource_error" if "ext_resource" in msg or "Failed loading resource" in msg else "engine_error"
+            category = (
+                "resource_error"
+                if "ext_resource" in msg or "Failed loading resource" in msg
+                else "engine_error"
+            )
             if "shader" in msg.lower():
                 category = "shader_error"
             entry = DiagnosticEntry(level="error", category=category, message=msg)
-        elif stripped.startswith("USER WARNING:") or stripped.startswith("WARNING:"):
+        elif stripped.startswith(("USER WARNING:", "WARNING:")):
             prefix = "USER WARNING:" if stripped.startswith("USER WARNING:") else "WARNING:"
             msg = stripped.removeprefix(prefix).strip()
             entry = DiagnosticEntry(level="warning", category="warning", message=msg)

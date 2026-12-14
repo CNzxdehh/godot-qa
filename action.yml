@@ -1,5 +1,5 @@
 name: "Godot QA"
-description: "Automated smoke testing, deterministic Movie Maker recording, and PR visual feedback for Godot 4.3+"
+description: "Automated Godot 4.3+ setup, headless smoke testing, and PR Markdown report feedback"
 author: "CNzxdehh"
 branding:
   icon: "check-circle"
@@ -11,21 +11,29 @@ inputs:
     required: false
     default: "."
   scene:
-    description: "Optional scene path to test or record (e.g. res://main.tscn)"
+    description: "Optional scene path to test (e.g. res://main.tscn)"
     required: false
     default: ""
   duration:
     description: "Smoke test duration in seconds"
     required: false
     default: "4"
+  godot-version:
+    description: "Godot 4.3+ version tag to auto-download if godot-bin is not supplied (e.g. 4.3-stable)"
+    required: false
+    default: "4.3-stable"
   godot-bin:
-    description: "Explicit path to the Godot 4 executable (auto-detected if empty)"
+    description: "Explicit path to an existing Godot 4 executable (skips auto-download when set)"
     required: false
     default: ""
   fail-on-warning:
     description: "Fail the check if Godot emits warnings"
     required: false
     default: "false"
+  post-pr-comment:
+    description: "Post or update the Markdown report as a pull request comment (requires pull-requests: write)"
+    required: false
+    default: "true"
   json-out:
     description: "Path to write the JSON report"
     required: false
@@ -39,6 +47,9 @@ outputs:
   passed:
     description: "Whether the smoke check passed (true/false)"
     value: ${{ steps.run-qa.outputs.passed }}
+  godot-bin:
+    description: "Resolved path to the Godot 4 executable used"
+    value: ${{ steps.setup-godot.outputs.godot-bin }}
   report-json:
     description: "Path to the generated JSON report"
     value: ${{ inputs.json-out }}
@@ -49,6 +60,55 @@ outputs:
 runs:
   using: "composite"
   steps:
+    - name: Cache Godot binary
+      if: ${{ inputs.godot-bin == '' }}
+      uses: actions/cache@v4
+      with:
+        path: ${{ runner.temp }}/godot-qa-engine/${{ inputs.godot-version }}
+        key: godot-qa-engine-${{ runner.os }}-${{ inputs.godot-version }}
+
+    - name: Setup Godot 4 binary
+      id: setup-godot
+      shell: bash
+      run: |
+        set -euo pipefail
+        if [ -n "${{ inputs.godot-bin }}" ]; then
+          if [ ! -f "${{ inputs.godot-bin }}" ] && ! command -v "${{ inputs.godot-bin }}" >/dev/null 2>&1; then
+            echo "::error::Specified godot-bin not found: ${{ inputs.godot-bin }}"
+            exit 1
+          fi
+          echo "godot-bin=${{ inputs.godot-bin }}" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+
+        VER="${{ inputs.godot-version }}"
+        INSTALL_DIR="${RUNNER_TEMP}/godot-qa-engine/${VER}"
+        mkdir -p "${INSTALL_DIR}"
+
+        if [ "${RUNNER_OS}" = "Linux" ]; then
+          BIN_NAME="Godot_v${VER}_linux.x86_64"
+          ZIP_NAME="${BIN_NAME}.zip"
+          BIN_PATH="${INSTALL_DIR}/${BIN_NAME}"
+        elif [ "${RUNNER_OS}" = "Windows" ]; then
+          BIN_NAME="Godot_v${VER}_win64_console.exe"
+          ZIP_NAME="Godot_v${VER}_win64.exe.zip"
+          BIN_PATH="${INSTALL_DIR}/${BIN_NAME}"
+        else
+          echo "::error::Auto-download supports Linux and Windows runners. Pass godot-bin on ${RUNNER_OS}."
+          exit 1
+        fi
+
+        if [ ! -f "${BIN_PATH}" ]; then
+          URL="https://github.com/godotengine/godot/releases/download/${VER}/${ZIP_NAME}"
+          echo "Downloading Godot ${VER} from ${URL}..."
+          curl -fsSL -o "${INSTALL_DIR}/${ZIP_NAME}" "${URL}"
+          unzip -oq "${INSTALL_DIR}/${ZIP_NAME}" -d "${INSTALL_DIR}"
+          rm -f "${INSTALL_DIR}/${ZIP_NAME}"
+          chmod +x "${BIN_PATH}" 2>/dev/null || true
+        fi
+
+        echo "godot-bin=${BIN_PATH}" >> "$GITHUB_OUTPUT"
+
     - name: Install godot-qa
       shell: bash
       run: python -m pip install --upgrade "${{ github.action_path }}"
@@ -57,19 +117,58 @@ runs:
       id: run-qa
       shell: bash
       run: |
-        ARGS=(check --project "${{ inputs.project-path }}" --duration "${{ inputs.duration }}" --json-out "${{ inputs.json-out }}" --markdown-out "${{ inputs.markdown-out }}")
+        set +e
+        ARGS=(
+          check
+          --project "${{ inputs.project-path }}"
+          --duration "${{ inputs.duration }}"
+          --godot-bin "${{ steps.setup-godot.outputs.godot-bin }}"
+          --json-out "${{ inputs.json-out }}"
+          --markdown-out "${{ inputs.markdown-out }}"
+        )
         if [ -n "${{ inputs.scene }}" ]; then
           ARGS+=(--scene "${{ inputs.scene }}")
-        fi
-        if [ -n "${{ inputs.godot-bin }}" ]; then
-          ARGS+=(--godot-bin "${{ inputs.godot-bin }}")
         fi
         if [ "${{ inputs.fail-on-warning }}" = "true" ]; then
           ARGS+=(--fail-on-warning)
         fi
-        if godot-qa "${ARGS[@]}"; then
+
+        godot-qa "${ARGS[@]}"
+        RC=$?
+        if [ "$RC" -eq 0 ]; then
           echo "passed=true" >> "$GITHUB_OUTPUT"
         else
           echo "passed=false" >> "$GITHUB_OUTPUT"
-          exit 1
         fi
+        echo "exit-code=${RC}" >> "$GITHUB_OUTPUT"
+
+    - name: Post or update PR comment
+      if: ${{ always() && github.event_name == 'pull_request' && inputs.post-pr-comment == 'true' }}
+      uses: actions/github-script@v7
+      continue-on-error: true
+      with:
+        script: |
+          const fs = require('fs');
+          const reportPath = `${{ inputs.markdown-out }}`;
+          if (!fs.existsSync(reportPath)) {
+            core.info(`Markdown report not found at ${reportPath}; skipping PR comment.`);
+            return;
+          }
+          const body = fs.readFileSync(reportPath, 'utf8');
+          const marker = '<!-- godot-qa-report -->';
+          const { owner, repo } = context.repo;
+          const issue_number = context.issue.number;
+          const comments = await github.rest.issues.listComments({ owner, repo, issue_number });
+          const existing = comments.data.find((c) => c.body && c.body.includes(marker));
+          if (existing) {
+            await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
+          } else {
+            await github.rest.issues.createComment({ owner, repo, issue_number, body });
+          }
+
+    - name: Enforce smoke check status
+      if: ${{ steps.run-qa.outputs.passed != 'true' }}
+      shell: bash
+      run: |
+        echo "::error::godot-qa smoke check failed (exit code: ${{ steps.run-qa.outputs.exit-code }})."
+        exit 1
