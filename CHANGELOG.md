@@ -2,6 +2,17 @@
 
 All notable changes to `godot-qa` will be documented in this file.
 
+## [1.0.0] - 2026-12-15
+
+### Added
+- Real Godot `4.8-stable` compatibility verification in `.github/workflows/ci.yml` on `ubuntu-latest` (auto-download, official `SHA512-SUMS.txt` verification, `check` with JSON input playback, and `godot-qa.json` suite execution) alongside existing `4.3-stable` Ubuntu and Windows integration tests.
+- Unit test for Godot `4.8.stable` version parsing and support in `tests/test_engine.py`.
+- Supported & Tested Godot Versions section in `README.md` documenting `4.3+` support and CI-verified `4.3-stable` / `4.8-stable` coverage.
+
+### Changed
+- Promoted package version to `1.0.0` and updated PyPI classifier in `pyproject.toml` to `Development Status :: 5 - Production/Stable` while keeping `action.yml` default `godot-version: "4.3-stable"` and zero runtime dependencies.
+- Updated `README.md` installation/Action tags to `v1.0.0` and separated maintainer-configured PyPI Trusted Publishing and GitHub Marketplace listing from the `v1.0.0` milestone.
+
 ## [0.9.0] - 2026-12-15
 
 ### Added

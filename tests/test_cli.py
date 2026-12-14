@@ -7,7 +7,7 @@ from godot_qa.visual_diff import encode_rgba_png
 
 
 def test_version_constant() -> None:
-    assert __version__ == "0.9.0"
+    assert __version__ == "1.0.0"
 
 
 def test_doctor_json_mode(tmp_path: Path, monkeypatch, capsys) -> None:

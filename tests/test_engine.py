@@ -42,3 +42,10 @@ def test_godot_version_output_is_decoded_as_utf8(monkeypatch) -> None:
     assert engine.get_godot_version_string("/usr/bin/godot4") == "4.3.stable.official"
     assert seen_kwargs["encoding"] == "utf-8"
     assert seen_kwargs["errors"] == "replace"
+
+
+def test_godot_4_8_version_parsing_and_support() -> None:
+    parsed = parse_godot_version("4.8.stable.official")
+    assert parsed == (4, 8, 0)
+    assert is_supported_godot_version(parsed) is True
+    assert parse_godot_version("4.8.1.stable.official") == (4, 8, 1)

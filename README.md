@@ -28,7 +28,7 @@ Existing Godot CI tools focus on exporting binaries, leaving broken scenes, miss
 Install directly from GitHub:
 
 ```bash
-pip install "git+https://github.com/CNzxdehh/godot-qa.git@v0.9.0"
+pip install "git+https://github.com/CNzxdehh/godot-qa.git@v1.0.0"
 ```
 
 Once published to PyPI:
@@ -119,7 +119,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Run godot-qa
-        uses: CNzxdehh/godot-qa@v0.9.0
+        uses: CNzxdehh/godot-qa@v1.0.0
         with:
           project-path: "."
           godot-version: "4.3-stable"
@@ -246,6 +246,13 @@ In GitHub Actions, pass the same config through the `suite-config` input; the Ac
 }
 ```
 
+## Supported & Tested Godot Versions
+
+- **Supported**: Godot `4.3+` (`config_version=5` projects, Python 3.10+, zero runtime third-party dependencies).
+- **CI-Verified**:
+  - `4.3-stable` (default in `action.yml`): verified on `ubuntu-latest` and `windows-latest` (headless check, JSON playback, visual diff, multi-scene suite, and Linux `xvfb-run` keyframe capture).
+  - `4.8-stable`: verified on `ubuntu-latest` (auto-download, official `SHA512-SUMS.txt` verification, JSON playback check, and multi-scene suite).
+
 ## Enabling PyPI Trusted Publishing (Maintainers)
 
 `.github/workflows/release.yml` includes a `publish-pypi` job using OIDC Trusted Publishing (no PyPI API token required):
@@ -266,7 +273,8 @@ In GitHub Actions, pass the same config through the `suite-config` input; the Ac
 - **v0.7.0**: GitHub Action `suite-config` integration with suite artifact uploads and dedicated sticky PR comments.
 - **v0.8.0**: Automated timed PNG keyframe capture in `check` (`--capture-at` / `--capture-dir`) and `suite` (`capture_at` / `capture_dir`), with fail-fast headless validation and `xvfb-run` Ubuntu CI verification.
 - **v0.9.0**: GitHub Action integration for automated keyframe capture (`capture-at`/`capture-dir`, auto `xvfb-run` on Linux for `check` and `suite`, artifact uploads) and end-to-end capture-to-visual-diff workflows.
-- **v1.0.0**: Stable release, PyPI publication, and extended Godot 4.x compatibility verification.
+- **v1.0.0**: Stable release (`Development Status :: 5 - Production/Stable`) and real Godot `4.3-stable` + `4.8-stable` CI compatibility verification.
+- **Post-1.0 (Maintainer-Configured)**: PyPI publication (via OIDC Trusted Publishing once `ENABLE_PYPI_PUBLISH` and PyPI publisher settings are configured) and GitHub Marketplace listing.
 
 ## Contributing
 

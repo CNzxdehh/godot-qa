@@ -321,3 +321,61 @@ jobs:
           assert len(srep["results"][0]["captured_images"]) == 1, srep
           print("End-to-end Action capture-to-visual-diff and suite auto-xvfb verified.")
           EOF
+      - name: Reset demo project cache before Godot 4.8-stable test (Ubuntu)
+        if: ${{ matrix.os == 'ubuntu-latest' }}
+        shell: bash
+        run: rm -rf examples/demo_project/.godot
+      - name: Run Action smoke check with Godot 4.8-stable (Ubuntu)
+        id: qa-godot48-check
+        if: ${{ matrix.os == 'ubuntu-latest' }}
+        uses: ./
+        with:
+          project-path: ./examples/demo_project
+          scene: res://main.tscn
+          godot-version: 4.8-stable
+          duration: "1.5"
+          input-script: ./examples/demo_project/playback.json
+          verify-checksum: "true"
+          post-pr-comment: "false"
+          json-out: demo-godot48-report.json
+          markdown-out: demo-godot48-report.md
+      - name: Run Action suite with Godot 4.8-stable (Ubuntu)
+        id: qa-godot48-suite
+        if: ${{ matrix.os == 'ubuntu-latest' }}
+        uses: ./
+        with:
+          suite-config: ./examples/demo_project/godot-qa.json
+          godot-version: 4.8-stable
+          verify-checksum: "true"
+          post-pr-comment: "false"
+          json-out: demo-godot48-suite-report.json
+          markdown-out: demo-godot48-suite-report.md
+          suite-artifact-name: godot-qa-suite-report-godot48-ubuntu
+      - name: Verify Godot 4.8-stable compatibility reports (Ubuntu)
+        if: ${{ matrix.os == 'ubuntu-latest' }}
+        shell: bash
+        env:
+          CHECK48_PASSED: ${{ steps.qa-godot48-check.outputs.passed }}
+          SUITE48_PASSED: ${{ steps.qa-godot48-suite.outputs.passed }}
+        run: |
+          python - << 'EOF'
+          import json
+          import os
+          from pathlib import Path
+
+          assert os.environ["CHECK48_PASSED"] == "true", os.environ["CHECK48_PASSED"]
+          assert os.environ["SUITE48_PASSED"] == "true", os.environ["SUITE48_PASSED"]
+
+          report = json.loads(Path("demo-godot48-report.json").read_text(encoding="utf-8"))
+          assert report["passed"] is True, report
+          assert report["godot_version"].startswith("4.8"), report
+          assert report["error_count"] == 0, report
+
+          suite = json.loads(Path("demo-godot48-suite-report.json").read_text(encoding="utf-8"))
+          assert suite["passed"] is True, suite
+          assert suite["total_tests"] == 2 and suite["passed_tests"] == 2, suite
+          for case in suite["results"]:
+              assert case["smoke"]["passed"] is True, case
+              assert case["smoke"]["godot_version"].startswith("4.8"), case
+          print("Real Godot 4.8-stable check, playback, and suite compatibility verified.")
+          EOF
