@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "project_path": ".",
+  "defaults": {
+    "duration": 1.5,
+    "fps": 30,
+    "headless": true,
+    "preheat": true,
+    "fail_on_warning": false
+  },
+  "tests": [
+    {
+      "name": "main-playback",
+      "scene": "res://main.tscn",
+      "input_script": "playback.json"
+    },
+    {
+      "name": "secondary-scene",
+      "scene": "res://secondary.tscn",
+      "duration": 1.0
+    }
+  ]
+}

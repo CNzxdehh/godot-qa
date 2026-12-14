@@ -125,3 +125,29 @@ jobs:
           assert "#artifacts" in md
           print("Real Godot 4.3 playback and visual-diff integration verified.")
           EOF
+      - name: Run real Godot 4.3-stable multi-scene suite CLI test
+        shell: bash
+        env:
+          GODOT_BIN: ${{ steps.qa.outputs.godot-bin }}
+        run: |
+          python -m godot_qa.cli suite \
+            --config ./examples/demo_project/godot-qa.json \
+            --godot-bin "$GODOT_BIN" \
+            --json-out demo-suite-report.json \
+            --markdown-out demo-suite-report.md
+      - name: Verify real Godot multi-scene suite report
+        shell: bash
+        run: |
+          python - << 'EOF'
+          import json
+          from pathlib import Path
+
+          suite = json.loads(Path("demo-suite-report.json").read_text(encoding="utf-8"))
+          assert suite["passed"] is True, suite
+          assert suite["total_tests"] == 2, suite
+          assert suite["passed_tests"] == 2, suite
+          md = Path("demo-suite-report.md").read_text(encoding="utf-8")
+          assert "<!-- godot-qa-suite-report -->" in md
+          assert "main-playback" in md and "secondary-scene" in md
+          print("Real Godot 4.3 multi-scene suite verified.")
+          EOF

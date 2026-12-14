@@ -16,6 +16,7 @@ Existing Godot CI tools focus on exporting binaries, leaving broken scenes, miss
 - **Sticky PR Comments & Inline Annotations**: Automatically posts or updates a Markdown diagnostic summary comment on pull requests (`post-pr-comment: "true"`) and emits inline GitHub Actions annotations (`::error` / `::warning`) via `--github-annotations` (auto-enabled on PRs).
 - **Deterministic Recording (`--write-movie` + FFmpeg)**: Local/GPU or virtual-display CLI workflow that captures fixed-FPS gameplay clips without OBS, transcodes to MP4/GIF, and extracts keyframe thumbnails.
 - **Visual Regression Diffing (CLI + GitHub Action)**: Pure-stdlib 8-bit RGB/RGBA PNG comparison (`visual-diff`) computing changed pixel count/ratio, mean absolute channel delta, threshold gating, highlighted diff PNG output, workflow artifact uploads, and PR comment summaries with artifact links.
+- **Multi-Scene Test Suites (`godot-qa.json`)**: Run batch smoke checks, input playback scripts, and optional per-test visual diffs from a single JSON config via `godot-qa suite`, producing aggregated JSON and PR-ready Markdown reports.
 - **Declarative JSON Input Playback**: Replay timed keyboard, mouse click, wait, and scene-change steps via `--input-script` (JSON-only, zero runtime dependencies) using Godot's built-in `Input.parse_input_event` across Linux, Windows, and macOS.
 - **Gated Multi-Platform Export**: Reads `export_presets.cfg`, runs a smoke check gate first, and only exports release binaries when the project passes.
 - **Structured Reports for Humans & AI Agents**: Outputs both GitHub-flavored Markdown (for PR comments) and machine-readable JSON (for automated triage and agent feedback loops).
@@ -27,7 +28,7 @@ Existing Godot CI tools focus on exporting binaries, leaving broken scenes, miss
 Install directly from GitHub:
 
 ```bash
-pip install "git+https://github.com/CNzxdehh/godot-qa.git@v0.5.0"
+pip install "git+https://github.com/CNzxdehh/godot-qa.git@v0.6.0"
 ```
 
 Once published to PyPI:
@@ -72,7 +73,13 @@ godot-qa record --project ./examples/demo_project --duration 5 --fps 30 --gif --
 godot-qa visual-diff --baseline ./baseline.png --current ./current.png --threshold 0.01 --diff-out ./diff.png --json-out ./visual-diff.json
 ```
 
-### 6. Run a gated export
+### 6. Run a multi-scene test suite (`godot-qa.json`)
+
+```bash
+godot-qa suite --config ./examples/demo_project/godot-qa.json --json-out suite-report.json --markdown-out suite-report.md
+```
+
+### 7. Run a gated export
 
 ```bash
 godot-qa export --project ./path/to/game --preset "Windows Desktop" --output ./build/game.exe
@@ -103,7 +110,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Run godot-qa
-        uses: CNzxdehh/godot-qa@v0.5.0
+        uses: CNzxdehh/godot-qa@v0.6.0
         with:
           project-path: "."
           godot-version: "4.3-stable"
@@ -162,6 +169,34 @@ godot-qa record --project ./examples/demo_project --input-script ./examples/demo
 
 *Cross-platform note: Input events are injected inside Godot via a temporary `SceneTree` GDScript (`Input.parse_input_event`), so `godot-qa check --input-script` works in headless Linux CI as well as Windows/macOS.*
 
+## Multi-Scene Test Suites
+
+`godot-qa suite` reads a JSON config (default `godot-qa.json`) and runs multiple smoke checks sequentially. The example at [examples/demo_project/godot-qa.json](examples/demo_project/godot-qa.json) uses:
+
+```json
+{
+  "version": 1,
+  "project_path": ".",
+  "defaults": {
+    "duration": 1.5,
+    "fps": 30,
+    "headless": true,
+    "preheat": true,
+    "fail_on_warning": false
+  },
+  "tests": [
+    {"name": "main-playback", "scene": "res://main.tscn", "input_script": "playback.json"},
+    {"name": "secondary-scene", "scene": "res://secondary.tscn", "duration": 1.0}
+  ]
+}
+```
+
+- `version` must be `1`. `project_path` and all file paths are resolved relative to the config file's directory.
+- `defaults` sets `duration`, `fps`, `headless`, `preheat`, `fail_on_warning`, and optionally `visual_threshold` / `visual_channel_tolerance`.
+- Each `tests` entry requires a unique `name` and may override `scene`, `duration`, `fps`, `headless`, `fail_on_warning`, or `input_script`. Optional `baseline_image` and `current_image` must be supplied together; `diff_out` and the visual threshold/tolerance settings control the diff PNG and gate.
+- Project pre-heating runs once before the first test when enabled. If any test fails, the command exits non-zero after all tests have run.
+- `--json-out` writes totals plus per-test smoke and visual results; `--markdown-out` writes a PR-ready table beginning with the `<!-- godot-qa-suite-report -->` marker.
+
 ## JSON Report Format (Agent-Friendly)
 
 `godot-qa check --json-out qa-report.json` produces a stable JSON schema so CI scripts and coding agents can inspect exact error locations:
@@ -206,7 +241,8 @@ godot-qa record --project ./examples/demo_project --input-script ./examples/demo
 - **v0.3.1**: Windows + Ubuntu real Godot 4.3 integration CI matrix, SHA512 checksum verification for auto-downloaded Godot archives, and optional `--github-annotations` workflow commands.
 - **v0.4.0**: Pure-stdlib `visual-diff` CLI for comparing 8-bit RGB/RGBA PNG screenshots, with metrics and highlighted diff PNG output.
 - **v0.5.0**: GitHub Action visual regression integration (`baseline-image`/`current-image` inputs, `actions/upload-artifact@v4`, and PR comment summaries with artifact links).
-- **v0.6.0**: Multi-scene test suites and configuration file (`godot-qa.json`) for batch smoke checks and visual regression runs.
+- **v0.6.0**: Multi-scene test suites and configuration file (`godot-qa.json`) via `godot-qa suite` for batch smoke checks, playback, and optional visual diffs.
+- **v0.7.0**: GitHub Action `suite-config` integration and automated keyframe capture hooks.
 
 ## Contributing
 

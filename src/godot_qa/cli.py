@@ -21,6 +21,12 @@ from godot_qa.playback import PlaybackScriptError, load_playback_script
 from godot_qa.recorder import record_movie
 from godot_qa.reporter import render_github_annotations, write_reports
 from godot_qa.runner import run_smoke_check
+from godot_qa.suite import (
+    SuiteConfigError,
+    load_suite_config,
+    run_suite,
+    write_suite_reports,
+)
 from godot_qa.visual_diff import VisualDiffError, compare_pngs
 
 
@@ -145,6 +151,28 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_vis.add_argument(
         "--json-out", default=None, help="Write structured JSON diff report to path."
+    )
+
+    # suite
+    p_suite = subparsers.add_parser(
+        "suite",
+        help="Run a multi-scene test suite defined in a godot-qa.json config file.",
+    )
+    p_suite.add_argument(
+        "--config",
+        default="godot-qa.json",
+        help="Path to suite JSON config file (default: godot-qa.json).",
+    )
+    p_suite.add_argument("--godot-bin", default=None, help="Path to Godot 4 executable.")
+    p_suite.add_argument(
+        "--json-out",
+        default=None,
+        help="Write aggregated suite JSON report to path.",
+    )
+    p_suite.add_argument(
+        "--markdown-out",
+        default=None,
+        help="Write aggregated PR-ready Markdown suite report to path.",
     )
 
     return parser
@@ -292,6 +320,29 @@ def main(argv: list[str] | None = None) -> int:
             f"threshold={diff_res.threshold:.4%}"
         )
         return 0 if diff_res.passed else 1
+
+    if args.command == "suite":
+        try:
+            config = load_suite_config(args.config)
+        except (FileNotFoundError, SuiteConfigError) as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 2
+
+        godot_bin = _require_godot(args.godot_bin)
+        suite_result = run_suite(godot_bin, config)
+        write_suite_reports(
+            suite_result,
+            json_out=args.json_out,
+            markdown_out=args.markdown_out,
+        )
+        status = "PASSED" if suite_result.passed else "FAILED"
+        print(
+            f"[godot-qa] SUITE {status} | "
+            f"passed={suite_result.passed_tests}/{suite_result.total_tests} "
+            f"failed={suite_result.failed_tests} "
+            f"duration={suite_result.duration_seconds:.2f}s"
+        )
+        return 0 if suite_result.passed else 1
 
     return 2
 

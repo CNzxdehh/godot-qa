@@ -2,6 +2,14 @@
 
 All notable changes to `godot-qa` will be documented in this file.
 
+## [0.6.0] - 2026-12-15
+
+### Added
+- Multi-scene test suite runner (`godot-qa suite --config godot-qa.json`) and pure-stdlib `src/godot_qa/suite.py` engine supporting global defaults, per-test scene/playback/warning overrides, optional per-test visual regression comparison, single-pass project pre-heating, and aggregated JSON/Markdown reports.
+- Example multi-scene demo (`examples/demo_project/secondary.tscn`, `secondary.gd`, and `godot-qa.json`) verified against real Godot 4.3-stable on both Ubuntu and Windows in `.github/workflows/ci.yml`.
+- Unit tests (`tests/test_suite.py`) covering config validation, batch execution, partial failure, optional visual diffing, report aggregation, and CLI exit codes.
+- Clear suite config validation errors for non-integer FPS, out-of-range visual thresholds/tolerances, missing input scripts, and missing image files.
+
 ## [0.5.0] - 2026-12-15
 
 ### Added
