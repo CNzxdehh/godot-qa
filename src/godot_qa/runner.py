@@ -9,6 +9,7 @@ from pathlib import Path
 from godot_qa.engine import get_godot_version_string, validate_project_dir
 from godot_qa.models import SmokeCheckResult
 from godot_qa.parser import parse_godot_logs
+from godot_qa.playback import temporary_gdscript_driver
 
 
 def preheat_import(godot_bin: str, project_dir: Path, timeout: int = 120) -> tuple[int, str]:
@@ -37,6 +38,7 @@ def run_smoke_check(
     headless: bool = True,
     preheat: bool = True,
     fail_on_warning: bool = False,
+    input_script: str | Path | None = None,
     extra_args: list[str] | None = None,
 ) -> SmokeCheckResult:
     """Launch a Godot 4 project for a bounded smoke check and analyze diagnostics."""
@@ -48,48 +50,55 @@ def run_smoke_check(
         preheat_import(godot_bin, resolved_dir)
         preheated = True
 
+    def _execute(cmd: list[str], hard_timeout: float) -> tuple[int, str, bool]:
+        try:
+            proc = subprocess.run(
+                cmd,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=hard_timeout,
+                check=False,
+            )
+            stdout = proc.stdout or ""
+            stderr = proc.stderr or ""
+            return proc.returncode, f"{stdout}\n{stderr}".strip(), False
+        except subprocess.TimeoutExpired as exc:
+            out = (
+                exc.stdout.decode("utf-8", errors="replace")
+                if isinstance(exc.stdout, bytes)
+                else (exc.stdout or "")
+            )
+            err = (
+                exc.stderr.decode("utf-8", errors="replace")
+                if isinstance(exc.stderr, bytes)
+                else (exc.stderr or "")
+            )
+            return 124, f"{out}\n{err}".strip(), True
+
     frames = max(1, round(duration * fps))
-    cmd = [godot_bin, "--path", str(resolved_dir)]
+    base_cmd = [godot_bin, "--path", str(resolved_dir)]
     if headless:
-        cmd.append("--headless")
-    cmd.extend(["--fixed-fps", str(fps), "--quit-after", str(frames)])
-    if scene:
-        cmd.append(scene)
-    if extra_args:
-        cmd.extend(extra_args)
+        base_cmd.append("--headless")
+    base_cmd.extend(["--fixed-fps", str(fps), "--quit-after", str(frames)])
 
     start = time.monotonic()
-    timed_out = False
-    exit_code = 0
-    combined_output = ""
     hard_timeout = max(20.0, duration * 4.0 + 15.0)
 
-    try:
-        proc = subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=hard_timeout,
-            check=False,
-        )
-        exit_code = proc.returncode
-        combined_output = f"{proc.stdout or ''}\n{proc.stderr or ''}".strip()
-    except subprocess.TimeoutExpired as exc:
-        timed_out = True
-        exit_code = 124
-        out = (
-            exc.stdout.decode("utf-8", errors="replace")
-            if isinstance(exc.stdout, bytes)
-            else (exc.stdout or "")
-        )
-        err = (
-            exc.stderr.decode("utf-8", errors="replace")
-            if isinstance(exc.stderr, bytes)
-            else (exc.stderr or "")
-        )
-        combined_output = f"{out}\n{err}".strip()
+    if input_script is not None:
+        with temporary_gdscript_driver(input_script, initial_scene=scene) as (driver_path, _):
+            cmd = [*base_cmd, "--script", str(driver_path)]
+            if extra_args:
+                cmd.extend(extra_args)
+            exit_code, combined_output, timed_out = _execute(cmd, hard_timeout)
+    else:
+        cmd = list(base_cmd)
+        if scene:
+            cmd.append(scene)
+        if extra_args:
+            cmd.extend(extra_args)
+        exit_code, combined_output, timed_out = _execute(cmd, hard_timeout)
 
     elapsed = time.monotonic() - start
     diagnostics = parse_godot_logs(combined_output)

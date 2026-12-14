@@ -7,6 +7,7 @@ from pathlib import Path
 
 from godot_qa.engine import find_ffmpeg_binary, validate_project_dir
 from godot_qa.models import RecordResult
+from godot_qa.playback import temporary_gdscript_driver
 
 
 def record_movie(
@@ -20,6 +21,7 @@ def record_movie(
     resolution: str = "1280x720",
     make_gif: bool = False,
     extract_keyframe: bool = True,
+    input_script: str | Path | None = None,
     ffmpeg_bin: str | None = None,
 ) -> RecordResult:
     """Capture deterministic frames via Godot 4 `--write-movie` and transcode with FFmpeg."""
@@ -30,7 +32,7 @@ def record_movie(
     raw_avi = target.with_suffix(".avi")
     frames = max(1, round(duration * fps))
 
-    cmd = [
+    base_cmd = [
         godot_bin,
         "--path",
         str(resolved_dir),
@@ -43,17 +45,29 @@ def record_movie(
         "--resolution",
         resolution,
     ]
-    if scene:
-        cmd.append(scene)
-
-    proc = subprocess.run(
-        cmd,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        check=False,
-    )
+    if input_script is not None:
+        with temporary_gdscript_driver(input_script, initial_scene=scene) as (driver_path, _):
+            cmd = [*base_cmd, "--script", str(driver_path)]
+            proc = subprocess.run(
+                cmd,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                check=False,
+            )
+    else:
+        cmd = list(base_cmd)
+        if scene:
+            cmd.append(scene)
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
     if proc.returncode != 0 or not raw_avi.is_file():
         err = (proc.stderr or proc.stdout or "Godot Movie Maker failed").strip()
         return RecordResult(

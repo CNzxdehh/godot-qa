@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "steps": [
+    {
+      "action": "wait",
+      "seconds": 0.2
+    },
+    {
+      "action": "key_press",
+      "key": "Space",
+      "duration": 0.1
+    },
+    {
+      "action": "mouse_click",
+      "x": 320,
+      "y": 180,
+      "button": "left",
+      "duration": 0.05
+    },
+    {
+      "action": "wait",
+      "seconds": 0.2
+    }
+  ]
+}

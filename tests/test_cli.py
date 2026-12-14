@@ -6,7 +6,7 @@ from godot_qa.models import SmokeCheckResult
 
 
 def test_version_constant() -> None:
-    assert __version__ == "0.2.0"
+    assert __version__ == "0.3.0"
 
 
 def test_doctor_json_mode(tmp_path: Path, monkeypatch, capsys) -> None:

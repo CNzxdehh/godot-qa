@@ -30,6 +30,10 @@ inputs:
     description: "Fail the check if Godot emits warnings"
     required: false
     default: "false"
+  input-script:
+    description: "Optional path to a declarative JSON input playback script"
+    required: false
+    default: ""
   post-pr-comment:
     description: "Post or update the Markdown report as a pull request comment (requires pull-requests: write)"
     required: false
@@ -131,6 +135,9 @@ runs:
         fi
         if [ "${{ inputs.fail-on-warning }}" = "true" ]; then
           ARGS+=(--fail-on-warning)
+        fi
+        if [ -n "${{ inputs.input-script }}" ]; then
+          ARGS+=(--input-script "${{ inputs.input-script }}")
         fi
 
         godot-qa "${ARGS[@]}"

@@ -2,6 +2,15 @@
 
 All notable changes to `godot-qa` will be documented in this file.
 
+## [0.3.0] - 2026-12-14
+
+### Added
+- Declarative JSON input playback scripts (schema `version: 1`, JSON-only with zero runtime dependencies) supporting `wait`, `key_down`, `key_up`, `key_press`, `mouse_click`, and `change_scene`.
+- Cross-platform Godot 4.3+ `SceneTree` GDScript playback driver (`src/godot_qa/playback.py`) dispatching events via `Input.parse_input_event` without OS-specific GUI automation hooks.
+- `--input-script` CLI option on `godot-qa check` and `godot-qa record`, plus `godot-qa validate-script` for offline script validation.
+- Optional `input-script` input in `action.yml`.
+- Example playback script (`examples/demo_project/playback.json`), unit tests (`tests/test_playback.py`), and real Godot 4.3-stable playback integration check in CI.
+
 ## [0.2.0] - 2026-12-14
 
 ### Added

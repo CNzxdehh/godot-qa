@@ -17,6 +17,7 @@ from godot_qa.engine import (
 )
 from godot_qa.exporter import parse_export_presets, run_gated_export
 from godot_qa.models import DoctorResult
+from godot_qa.playback import PlaybackScriptError, load_playback_script
 from godot_qa.recorder import record_movie
 from godot_qa.reporter import write_reports
 from godot_qa.runner import run_smoke_check
@@ -62,6 +63,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_chk.add_argument(
         "--fail-on-warning", action="store_true", help="Fail if warnings are logged."
     )
+    p_chk.add_argument(
+        "--input-script", default=None, help="Path to declarative JSON playback script."
+    )
     p_chk.add_argument("--json-out", default=None, help="Write structured JSON report to path.")
     p_chk.add_argument("--markdown-out", default=None, help="Write PR Markdown report to path.")
 
@@ -81,6 +85,9 @@ def build_parser() -> argparse.ArgumentParser:
         "--gif", action="store_true", help="Also generate a palette-optimized GIF."
     )
     p_rec.add_argument("--godot-bin", default=None, help="Explicit path to Godot 4 binary.")
+    p_rec.add_argument(
+        "--input-script", default=None, help="Path to declarative JSON playback script."
+    )
     p_rec.add_argument("--ffmpeg-bin", default=None, help="Explicit path to FFmpeg binary.")
 
     # export
@@ -99,6 +106,15 @@ def build_parser() -> argparse.ArgumentParser:
         "--skip-smoke", action="store_true", help="Skip pre-export smoke check gate."
     )
     p_exp.add_argument("--godot-bin", default=None, help="Explicit path to Godot 4 binary.")
+
+    # validate-script
+    p_val = subparsers.add_parser(
+        "validate-script", help="Validate a declarative JSON input playback script."
+    )
+    p_val.add_argument("script", help="Path to the JSON playback script.")
+    p_val.add_argument(
+        "--json", action="store_true", dest="as_json", help="Print machine-readable JSON."
+    )
 
     return parser
 
@@ -158,6 +174,7 @@ def main(argv: list[str] | None = None) -> int:
             headless=not args.no_headless,
             preheat=not args.no_preheat,
             fail_on_warning=args.fail_on_warning,
+            input_script=args.input_script,
         )
         write_reports(result, json_out=args.json_out, markdown_out=args.markdown_out)
         status = "PASSED" if result.passed else "FAILED"
@@ -178,6 +195,7 @@ def main(argv: list[str] | None = None) -> int:
             fps=args.fps,
             resolution=args.resolution,
             make_gif=args.gif,
+            input_script=args.input_script,
             ffmpeg_bin=args.ffmpeg_bin,
         )
         print(json.dumps(result.to_dict(), indent=2))
@@ -195,6 +213,22 @@ def main(argv: list[str] | None = None) -> int:
         )
         print(json.dumps(result.to_dict(), indent=2))
         return 0 if result.success else 1
+
+    if args.command == "validate-script":
+        try:
+            script = load_playback_script(args.script)
+        except (FileNotFoundError, PlaybackScriptError) as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
+        if args.as_json:
+            print(json.dumps(script.to_dict(), indent=2))
+        else:
+            print(
+                f"[godot-qa] Valid playback script v{script.version} | "
+                f"steps={len(script.steps)} "
+                f"estimated_duration={script.estimated_duration():.2f}s"
+            )
+        return 0
 
     return 2
 

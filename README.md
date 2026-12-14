@@ -15,6 +15,7 @@ Existing Godot CI tools focus on exporting binaries, leaving broken scenes, miss
 - **Headless Smoke Testing**: Launches your main or target scene, parses `SCRIPT ERROR`, `ERROR:`, shader errors, and missing `ext_resource` logs into structured diagnostics, and fails CI on regressions.
 - **Sticky PR Report Comments**: Automatically posts or updates a Markdown diagnostic summary comment on pull requests (`post-pr-comment: "true"`).
 - **Deterministic Recording (`--write-movie` + FFmpeg)**: Local/GPU or virtual-display CLI workflow that captures fixed-FPS gameplay clips without OBS, transcodes to MP4/GIF, and extracts keyframe thumbnails.
+- **Declarative JSON Input Playback**: Replay timed keyboard, mouse click, wait, and scene-change steps via `--input-script` (JSON-only, zero runtime dependencies) using Godot's built-in `Input.parse_input_event` across Linux, Windows, and macOS.
 - **Gated Multi-Platform Export**: Reads `export_presets.cfg`, runs a smoke check gate first, and only exports release binaries when the project passes.
 - **Structured Reports for Humans & AI Agents**: Outputs both GitHub-flavored Markdown (for PR comments) and machine-readable JSON (for automated triage and agent feedback loops).
 
@@ -25,7 +26,7 @@ Existing Godot CI tools focus on exporting binaries, leaving broken scenes, miss
 Install directly from GitHub:
 
 ```bash
-pip install "git+https://github.com/CNzxdehh/godot-qa.git@v0.2.0"
+pip install "git+https://github.com/CNzxdehh/godot-qa.git@v0.3.0"
 ```
 
 Once published to PyPI:
@@ -93,7 +94,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Run godot-qa
-        uses: CNzxdehh/godot-qa@v0.2.0
+        uses: CNzxdehh/godot-qa@v0.3.0
         with:
           project-path: "."
           godot-version: "4.3-stable"
@@ -101,6 +102,28 @@ jobs:
           fail-on-warning: "false"
           post-pr-comment: "true"
 ```
+
+## Declarative JSON Input Playback
+
+`godot-qa` supports **JSON-only** playback scripts (no YAML runtime dependency) to inject deterministic timed inputs into Godot 4.3+ without OS-level GUI hooks. When `--input-script` is omitted, `godot-qa check` and `godot-qa record` keep their standard behavior unchanged.
+
+Supported actions (`version: 1`):
+
+- `wait`: `{"action": "wait", "seconds": 0.5}`
+- `key_down` / `key_up`: `{"action": "key_down", "key": "W"}`
+- `key_press`: `{"action": "key_press", "key": "Space", "duration": 0.1}`
+- `mouse_click`: `{"action": "mouse_click", "x": 320, "y": 180, "button": "left", "duration": 0.05}`
+- `change_scene`: `{"action": "change_scene", "scene": "res://main.tscn"}`
+
+Validate and run a script:
+
+```bash
+godot-qa validate-script ./examples/demo_project/playback.json
+godot-qa check --project ./examples/demo_project --input-script ./examples/demo_project/playback.json --duration 3
+godot-qa record --project ./examples/demo_project --input-script ./examples/demo_project/playback.json --duration 3 --output ./artifacts/demo.mp4
+```
+
+*Cross-platform note: Input events are injected inside Godot via a temporary `SceneTree` GDScript (`Input.parse_input_event`), so `godot-qa check --input-script` works in headless Linux CI as well as Windows/macOS.*
 
 ## JSON Report Format (Agent-Friendly)
 
@@ -142,7 +165,8 @@ jobs:
 
 - **v0.1.0**: Cross-platform Python CLI (`doctor`, `check`, `record`, `export`), Godot 4 log parser, Movie Maker + FFmpeg pipeline, initial composite GitHub Action.
 - **v0.2.0**: Auto Godot 4.3+ setup & caching in `action.yml`, sticky PR Markdown report comments, real Godot 4.3 CI integration tests, Ruff lint gate, PyPI Trusted Publishing workflow, PEP 639 packaging metadata.
-- **v0.3.0**: Declarative input playback scripts (JSON/YAML) and visual keyframe diffing for PRs.
+- **v0.3.0**: Declarative JSON input playback scripts (`--input-script`, `validate-script`, cross-platform `SceneTree` driver, and Action support).
+- **v0.4.0**: Visual keyframe regression diffing for PRs.
 
 ## Contributing
 
