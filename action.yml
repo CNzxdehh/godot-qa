@@ -90,6 +90,18 @@ inputs:
     description: "GitHub Actions artifact name for uploaded suite JSON and Markdown reports"
     required: false
     default: "godot-qa-suite-report"
+  capture-at:
+    description: "Optional comma-separated timestamps in seconds to capture PNG screenshots (e.g. 0.2,1.0; enables windowed mode and xvfb-run on Linux)"
+    required: false
+    default: ""
+  capture-dir:
+    description: "Directory to save captured PNG screenshots when capture-at is set"
+    required: false
+    default: ".godot-qa/captures"
+  capture-artifact-name:
+    description: "GitHub Actions artifact name for uploaded captured PNG screenshots"
+    required: false
+    default: "godot-qa-captures"
 
 outputs:
   passed:
@@ -113,6 +125,9 @@ outputs:
   visual-diff-image:
     description: "Path to the generated visual diff PNG"
     value: ${{ inputs.visual-diff-out }}
+  capture-dir:
+    description: "Directory containing captured PNG screenshots when capture-at is set"
+    value: ${{ inputs.capture-dir }}
 
 runs:
   using: "composite"
@@ -263,10 +278,13 @@ runs:
         INPUT_GODOT_BIN: ${{ steps.setup-godot.outputs.godot-bin }}
         INPUT_FAIL_ON_WARNING: ${{ inputs.fail-on-warning }}
         INPUT_INPUT_SCRIPT: ${{ inputs.input-script }}
+        INPUT_CAPTURE_AT: ${{ inputs.capture-at }}
+        INPUT_CAPTURE_DIR: ${{ inputs.capture-dir }}
         INPUT_GITHUB_ANNOTATIONS: ${{ inputs.github-annotations }}
         INPUT_JSON_OUT: ${{ inputs.json-out }}
         INPUT_MARKDOWN_OUT: ${{ inputs.markdown-out }}
         EVENT_NAME: ${{ github.event_name }}
+        RUNNER_OS: ${{ runner.os }}
       run: |
         set +e
         ARGS=(
@@ -286,11 +304,22 @@ runs:
         if [ -n "$INPUT_INPUT_SCRIPT" ]; then
           ARGS+=(--input-script "$INPUT_INPUT_SCRIPT")
         fi
+        if [ -n "$INPUT_CAPTURE_AT" ]; then
+          ARGS+=(--no-headless --capture-at "$INPUT_CAPTURE_AT" --capture-dir "$INPUT_CAPTURE_DIR")
+        fi
         if [ "$INPUT_GITHUB_ANNOTATIONS" = "true" ] || { [ "$INPUT_GITHUB_ANNOTATIONS" = "auto" ] && [ "$EVENT_NAME" = "pull_request" ]; }; then
           ARGS+=(--github-annotations)
         fi
 
-        python -m godot_qa.cli "${ARGS[@]}"
+        if [ -n "$INPUT_CAPTURE_AT" ] && [ "$RUNNER_OS" = "Linux" ]; then
+          if ! command -v xvfb-run >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y xvfb
+          fi
+          xvfb-run -a python -m godot_qa.cli "${ARGS[@]}"
+        else
+          python -m godot_qa.cli "${ARGS[@]}"
+        fi
         RC=$?
         if [ "$RC" -eq 0 ]; then
           echo "passed=true" >> "$GITHUB_OUTPUT"
@@ -298,6 +327,15 @@ runs:
           echo "passed=false" >> "$GITHUB_OUTPUT"
         fi
         echo "exit-code=${RC}" >> "$GITHUB_OUTPUT"
+
+    - name: Upload captured screenshot artifacts
+      if: ${{ always() && inputs.suite-config == '' && inputs.capture-at != '' }}
+      uses: actions/upload-artifact@v4
+      with:
+        name: ${{ inputs.capture-artifact-name }}
+        path: ${{ inputs.capture-dir }}
+        if-no-files-found: ignore
+        include-hidden-files: true
 
     - name: Run godot-qa visual-diff
       id: run-visual-diff
@@ -373,13 +411,49 @@ runs:
         INPUT_GODOT_BIN: ${{ steps.setup-godot.outputs.godot-bin }}
         INPUT_JSON_OUT: ${{ inputs.json-out }}
         INPUT_MARKDOWN_OUT: ${{ inputs.markdown-out }}
+        RUNNER_OS: ${{ runner.os }}
       run: |
         set +e
-        python -m godot_qa.cli suite \
-          --config "$INPUT_SUITE_CONFIG" \
-          --godot-bin "$INPUT_GODOT_BIN" \
-          --json-out "$INPUT_JSON_OUT" \
-          --markdown-out "$INPUT_MARKDOWN_OUT"
+        NEEDS_DISPLAY="false"
+        if [ "$RUNNER_OS" = "Linux" ] && [ -f "$INPUT_SUITE_CONFIG" ]; then
+          NEEDS_DISPLAY=$(python - << 'EOF'
+        import json
+        import os
+        from pathlib import Path
+
+        try:
+            data = json.loads(Path(os.environ["INPUT_SUITE_CONFIG"]).read_text(encoding="utf-8"))
+            defaults = data.get("defaults", {}) if isinstance(data, dict) else {}
+            def_hl = defaults.get("headless", True)
+            tests = data.get("tests", []) if isinstance(data, dict) else []
+            needs = any(
+                isinstance(t, dict)
+                and (t.get("headless", def_hl) is False or bool(t.get("capture_at")))
+                for t in tests
+            )
+            print("true" if needs else "false")
+        except Exception:
+            print("false")
+        EOF
+          )
+        fi
+        if [ "$NEEDS_DISPLAY" = "true" ]; then
+          if ! command -v xvfb-run >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y xvfb
+          fi
+          xvfb-run -a python -m godot_qa.cli suite \
+            --config "$INPUT_SUITE_CONFIG" \
+            --godot-bin "$INPUT_GODOT_BIN" \
+            --json-out "$INPUT_JSON_OUT" \
+            --markdown-out "$INPUT_MARKDOWN_OUT"
+        else
+          python -m godot_qa.cli suite \
+            --config "$INPUT_SUITE_CONFIG" \
+            --godot-bin "$INPUT_GODOT_BIN" \
+            --json-out "$INPUT_JSON_OUT" \
+            --markdown-out "$INPUT_MARKDOWN_OUT"
+        fi
         RC=$?
         if [ "$RC" -eq 0 ]; then
           echo "passed=true" >> "$GITHUB_OUTPUT"

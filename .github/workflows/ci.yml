@@ -243,3 +243,81 @@ jobs:
           assert "### Captured Screenshots" in md
           print("Real Godot 4.3 non-black screenshot capture verified under xvfb.")
           EOF
+      - name: Run end-to-end Action capture-to-visual-diff test (Ubuntu)
+        id: qa-e2e-capture
+        if: ${{ matrix.os == 'ubuntu-latest' }}
+        uses: ./
+        with:
+          project-path: ./examples/demo_project
+          scene: res://main.tscn
+          godot-version: 4.3-stable
+          duration: "1.5"
+          verify-checksum: "true"
+          post-pr-comment: "false"
+          capture-at: "0.3"
+          capture-dir: ./ci-e2e-captures
+          capture-artifact-name: godot-qa-e2e-captures-ubuntu
+          baseline-image: ./ci-captures/capture_01_000300ms.png
+          current-image: ./ci-e2e-captures/capture_01_000300ms.png
+          visual-threshold: "0.01"
+          visual-json-out: demo-e2e-visual-diff.json
+          visual-diff-out: demo-e2e-visual-diff.png
+          visual-artifact-name: godot-qa-e2e-visual-diff-ubuntu
+          json-out: demo-e2e-qa-report.json
+          markdown-out: demo-e2e-qa-report.md
+      - name: Run Action suite capture test with auto xvfb (Ubuntu)
+        id: qa-suite-capture
+        if: ${{ matrix.os == 'ubuntu-latest' }}
+        uses: ./
+        with:
+          suite-config: ./ci-capture-suite.json
+          godot-version: 4.3-stable
+          verify-checksum: "true"
+          post-pr-comment: "false"
+          json-out: demo-suite-capture-action-report.json
+          markdown-out: demo-suite-capture-action-report.md
+          suite-artifact-name: godot-qa-suite-capture-report-ubuntu
+      - name: Verify end-to-end Action capture-to-visual-diff & suite capture (Ubuntu)
+        if: ${{ matrix.os == 'ubuntu-latest' }}
+        shell: bash
+        env:
+          E2E_PASSED: ${{ steps.qa-e2e-capture.outputs.passed }}
+          E2E_VISUAL_PASSED: ${{ steps.qa-e2e-capture.outputs.visual-passed }}
+          SUITE_CAP_PASSED: ${{ steps.qa-suite-capture.outputs.passed }}
+        run: |
+          python - << 'EOF'
+          import json
+          import os
+          from pathlib import Path
+          from godot_qa.visual_diff import decode_png_rgba
+
+          assert os.environ["E2E_PASSED"] == "true", os.environ["E2E_PASSED"]
+          assert os.environ["E2E_VISUAL_PASSED"] == "true", os.environ["E2E_VISUAL_PASSED"]
+          assert os.environ["SUITE_CAP_PASSED"] == "true", os.environ["SUITE_CAP_PASSED"]
+
+          report = json.loads(Path("demo-e2e-qa-report.json").read_text(encoding="utf-8"))
+          assert report["passed"] is True, report
+          assert len(report["captured_images"]) == 1, report
+          cap_p = Path(report["captured_images"][0])
+          assert cap_p.is_file(), cap_p
+          w, h, rgba = decode_png_rgba(cap_p)
+          assert w > 0 and h > 0
+          assert any(
+              rgba[i] > 0 or rgba[i + 1] > 0 or rgba[i + 2] > 0
+              for i in range(0, len(rgba), 4)
+          ), f"Captured PNG is black: {cap_p}"
+
+          vdiff = json.loads(Path("demo-e2e-visual-diff.json").read_text(encoding="utf-8"))
+          assert vdiff["passed"] is True, vdiff
+          assert Path("demo-e2e-visual-diff.png").is_file()
+          md = Path("demo-e2e-qa-report.md").read_text(encoding="utf-8")
+          assert "### Visual Regression Check: PASSED" in md
+          assert "#artifacts" in md
+
+          srep = json.loads(
+              Path("demo-suite-capture-action-report.json").read_text(encoding="utf-8")
+          )
+          assert srep["passed"] is True, srep
+          assert len(srep["results"][0]["captured_images"]) == 1, srep
+          print("End-to-end Action capture-to-visual-diff and suite auto-xvfb verified.")
+          EOF

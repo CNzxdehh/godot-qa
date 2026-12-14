@@ -15,7 +15,7 @@ Existing Godot CI tools focus on exporting binaries, leaving broken scenes, miss
 - **Headless Smoke Testing**: Launches your main or target scene, parses `SCRIPT ERROR`, `ERROR:`, shader errors, and missing `ext_resource` logs into structured diagnostics, and fails CI on regressions.
 - **Sticky PR Comments & Inline Annotations**: Automatically posts or updates a Markdown diagnostic summary comment on pull requests (`post-pr-comment: "true"`) and emits inline GitHub Actions annotations (`::error` / `::warning`) via `--github-annotations` (auto-enabled on PRs).
 - **Deterministic Recording (`--write-movie` + FFmpeg)**: Local/GPU or virtual-display CLI workflow that captures fixed-FPS gameplay clips without OBS, transcodes to MP4/GIF, and extracts keyframe thumbnails.
-- **Visual Regression Diffing (CLI + GitHub Action) & Keyframe Capture (CLI)**: Pure-stdlib 8-bit RGB/RGBA PNG comparison (`visual-diff`) plus automated timed PNG screenshot capture (`--capture-at` / `--capture-dir` in `check` and `capture_at` / `capture_dir` in `godot-qa.json` suites) for generating current frames during windowed or `xvfb-run` runs.
+- **Visual Regression Diffing & Keyframe Capture (CLI + GitHub Action)**: Pure-stdlib 8-bit RGB/RGBA PNG comparison (`visual-diff`) plus automated timed PNG screenshot capture (`--capture-at` / `--capture-dir` in CLI, `capture-at` / `capture-dir` in `action.yml` with automatic Linux `xvfb-run`, and `capture_at` / `capture_dir` in `godot-qa.json` suites) supporting end-to-end capture-to-visual-diff in a single Action step.
 - **Multi-Scene Test Suites (CLI + GitHub Action)**: Run batch smoke checks, input playback scripts, and optional per-test visual diffs from a single `godot-qa.json` config via `godot-qa suite` or the `suite-config` Action input, uploading aggregated JSON/Markdown reports and posting dedicated sticky PR comments.
 - **Declarative JSON Input Playback**: Replay timed keyboard, mouse click, wait, and scene-change steps via `--input-script` (JSON-only, zero runtime dependencies) using Godot's built-in `Input.parse_input_event` across Linux, Windows, and macOS.
 - **Gated Multi-Platform Export**: Reads `export_presets.cfg`, runs a smoke check gate first, and only exports release binaries when the project passes.
@@ -28,7 +28,7 @@ Existing Godot CI tools focus on exporting binaries, leaving broken scenes, miss
 Install directly from GitHub:
 
 ```bash
-pip install "git+https://github.com/CNzxdehh/godot-qa.git@v0.8.0"
+pip install "git+https://github.com/CNzxdehh/godot-qa.git@v0.9.0"
 ```
 
 Once published to PyPI:
@@ -119,7 +119,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Run godot-qa
-        uses: CNzxdehh/godot-qa@v0.8.0
+        uses: CNzxdehh/godot-qa@v0.9.0
         with:
           project-path: "."
           godot-version: "4.3-stable"
@@ -128,9 +128,13 @@ jobs:
           # suite-config: "./examples/demo_project/godot-qa.json"
           # Optional: path to a JSON input playback script in your repository
           # input-script: "./test/playback.json"
-          # Optional: enable visual regression comparison and upload diff artifacts
+          # Optional: capture timed PNGs (uses --no-headless + auto xvfb-run on Linux)
+          # capture-at: "0.3,1.0"
+          # capture-dir: "./artifacts/screens"
+          # capture-artifact-name: "godot-qa-captures"
+          # Optional: compare a captured frame against a baseline in the same Action call
           # baseline-image: "./tests/baseline.png"
-          # current-image: "./artifacts/current.png"
+          # current-image: "./artifacts/screens/capture_01_000300ms.png"
           # visual-threshold: "0.01"
           verify-checksum: "true"
           github-annotations: "auto"
@@ -138,7 +142,9 @@ jobs:
           post-pr-comment: "true"
 ```
 
-When `suite-config` is provided, the Action runs `godot-qa suite` instead of the single-scene `check` and `visual-diff` steps, uploads the aggregated JSON and Markdown reports via `actions/upload-artifact@v4` (under `suite-artifact-name`), posts or updates a dedicated sticky PR comment keyed by `<!-- godot-qa-suite-report -->`, and uses the suite result as the workflow status.
+When `capture-at` is provided (without `suite-config`), the Action runs `godot-qa check --no-headless --capture-at ... --capture-dir ...` (automatically wrapping with `xvfb-run` on Linux), uploads the captured PNGs via `actions/upload-artifact@v4` (under `capture-artifact-name`), and then runs `visual-diff` if `baseline-image` and `current-image` are also set (so `current-image` can point directly to the deterministic captured filename such as `<capture-dir>/capture_01_000300ms.png`). When `capture-at` is omitted, headless check behavior is unchanged.
+
+When `suite-config` is provided, the Action runs `godot-qa suite` instead of the single-scene `check` and `visual-diff` steps (automatically wrapping with `xvfb-run` on Linux if the suite config requests `headless: false` or `capture_at`), uploads the aggregated JSON and Markdown reports via `actions/upload-artifact@v4` (under `suite-artifact-name`), posts or updates a dedicated sticky PR comment keyed by `<!-- godot-qa-suite-report -->`, and uses the suite result as the workflow status.
 
 When `suite-config` is omitted and `baseline-image` / `current-image` are provided, the Action runs `visual-diff`, uploads the diff PNG and JSON report via `actions/upload-artifact@v4` (under `visual-artifact-name`), appends a Visual Regression Check summary with a link to the workflow run artifacts page to the sticky PR comment (`<!-- godot-qa-report -->`), and fails the job if the threshold is exceeded. When both image inputs are omitted, visual diffing is skipped completely.
 
@@ -259,7 +265,8 @@ In GitHub Actions, pass the same config through the `suite-config` input; the Ac
 - **v0.6.0**: Multi-scene test suites and configuration file (`godot-qa.json`) via `godot-qa suite` for batch smoke checks, playback, and optional visual diffs.
 - **v0.7.0**: GitHub Action `suite-config` integration with suite artifact uploads and dedicated sticky PR comments.
 - **v0.8.0**: Automated timed PNG keyframe capture in `check` (`--capture-at` / `--capture-dir`) and `suite` (`capture_at` / `capture_dir`), with fail-fast headless validation and `xvfb-run` Ubuntu CI verification.
-- **v0.9.0**: GitHub Action integration for automated keyframe capture and end-to-end capture-to-visual-diff workflows.
+- **v0.9.0**: GitHub Action integration for automated keyframe capture (`capture-at`/`capture-dir`, auto `xvfb-run` on Linux for `check` and `suite`, artifact uploads) and end-to-end capture-to-visual-diff workflows.
+- **v1.0.0**: Stable release, PyPI publication, and extended Godot 4.x compatibility verification.
 
 ## Contributing
 

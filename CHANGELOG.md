@@ -2,6 +2,13 @@
 
 All notable changes to `godot-qa` will be documented in this file.
 
+## [0.9.0] - 2026-12-15
+
+### Added
+- Integrated automated screenshot capture into `action.yml` via `capture-at`, `capture-dir`, and `capture-artifact-name` inputs (plus `capture-dir` output). When `capture-at` is set, the Action runs `godot-qa check --no-headless` (automatically wrapping with `xvfb-run` on Linux and installing `xvfb` if needed), uploads captured PNGs via `actions/upload-artifact@v4`, and supports running `visual-diff` against the newly captured `current-image` in the same Action call.
+- Automatic Linux `xvfb-run` detection for `suite-config` mode when the suite JSON configures `headless: false` or `capture_at`, while keeping headless checks and default headless suites unchanged.
+- Real end-to-end Ubuntu CI integration tests in `.github/workflows/ci.yml` covering single-call Action capture-to-visual-diff and auto-`xvfb-run` suite capture, plus Action wiring unit test in `tests/test_suite.py`.
+
 ## [0.8.0] - 2026-12-15
 
 ### Added

@@ -242,3 +242,16 @@ def test_suite_capture_validation_and_reporting(tmp_path: Path, monkeypatch) -> 
     md = render_suite_markdown(res)
     assert "### Captured Screenshots" in md
     assert "intro_01_000250ms.png" in md
+
+
+def test_action_yml_capture_integration_wiring() -> None:
+    action_text = (Path(__file__).resolve().parent.parent / "action.yml").read_text(
+        encoding="utf-8"
+    )
+    assert "capture-at:" in action_text
+    assert "capture-dir:" in action_text
+    assert "capture-artifact-name:" in action_text
+    assert "--no-headless --capture-at" in action_text
+    assert "Upload captured screenshot artifacts" in action_text
+    assert "xvfb-run -a python -m godot_qa.cli" in action_text
+    assert "NEEDS_DISPLAY" in action_text
