@@ -116,3 +116,39 @@ class DoctorResult:
         data = asdict(self)
         data["ok"] = self.ok
         return data
+
+
+@dataclass(slots=True)
+class VisualDiffResult:
+    passed: bool
+    baseline_path: str
+    current_path: str
+    diff_path: str | None
+    width: int
+    height: int
+    total_pixels: int
+    changed_pixels: int
+    changed_ratio: float
+    mean_abs_delta: float
+    threshold: float
+    channel_tolerance: int
+    baseline_sha256: str
+    current_sha256: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "passed": self.passed,
+            "baseline_path": self.baseline_path,
+            "current_path": self.current_path,
+            "diff_path": self.diff_path,
+            "width": self.width,
+            "height": self.height,
+            "total_pixels": self.total_pixels,
+            "changed_pixels": self.changed_pixels,
+            "changed_ratio": round(self.changed_ratio, 6),
+            "mean_abs_delta": round(self.mean_abs_delta, 4),
+            "threshold": self.threshold,
+            "channel_tolerance": self.channel_tolerance,
+            "baseline_sha256": self.baseline_sha256,
+            "current_sha256": self.current_sha256,
+        }

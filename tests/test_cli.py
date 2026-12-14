@@ -3,10 +3,11 @@ from pathlib import Path
 
 from godot_qa import __version__, cli
 from godot_qa.models import DiagnosticEntry, SmokeCheckResult
+from godot_qa.visual_diff import encode_rgba_png
 
 
 def test_version_constant() -> None:
-    assert __version__ == "0.3.1"
+    assert __version__ == "0.4.0"
 
 
 def test_doctor_json_mode(tmp_path: Path, monkeypatch, capsys) -> None:
@@ -102,3 +103,37 @@ def test_check_command_emits_github_annotations_when_enabled(
     assert "[godot-qa] FAILED" in out
     assert "::error file=" in out
     assert "line=12,title=godot-qa (script_error)::Division by zero" in out
+
+
+def test_visual_diff_cli_writes_json_and_diff_png(tmp_path: Path, capsys) -> None:
+    base = tmp_path / "base.png"
+    curr = tmp_path / "curr.png"
+    diff = tmp_path / "diff.png"
+    json_out = tmp_path / "diff.json"
+
+    base.write_bytes(encode_rgba_png(2, 1, bytes([0, 0, 0, 255, 0, 0, 0, 255])))
+    curr.write_bytes(encode_rgba_png(2, 1, bytes([255, 0, 0, 255, 0, 0, 0, 255])))
+
+    rc = cli.main(
+        [
+            "visual-diff",
+            "--baseline",
+            str(base),
+            "--current",
+            str(curr),
+            "--diff-out",
+            str(diff),
+            "--json-out",
+            str(json_out),
+            "--threshold",
+            "0.1",
+        ]
+    )
+    assert rc == 1
+    out = capsys.readouterr().out
+    assert "[godot-qa] FAILED" in out
+    assert diff.is_file()
+    payload = json.loads(json_out.read_text(encoding="utf-8"))
+    assert payload["passed"] is False
+    assert payload["changed_pixels"] == 1
+    assert payload["changed_ratio"] == 0.5

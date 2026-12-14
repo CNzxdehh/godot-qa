@@ -21,6 +21,7 @@ from godot_qa.playback import PlaybackScriptError, load_playback_script
 from godot_qa.recorder import record_movie
 from godot_qa.reporter import render_github_annotations, write_reports
 from godot_qa.runner import run_smoke_check
+from godot_qa.visual_diff import VisualDiffError, compare_pngs
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -119,6 +120,31 @@ def build_parser() -> argparse.ArgumentParser:
     p_val.add_argument("script", help="Path to the JSON playback script.")
     p_val.add_argument(
         "--json", action="store_true", dest="as_json", help="Print machine-readable JSON."
+    )
+
+    # visual-diff
+    p_vis = subparsers.add_parser(
+        "visual-diff", help="Compare two 8-bit RGB/RGBA PNGs for visual regression."
+    )
+    p_vis.add_argument("--baseline", required=True, help="Path to baseline PNG image.")
+    p_vis.add_argument("--current", required=True, help="Path to current PNG image.")
+    p_vis.add_argument(
+        "--diff-out", default=None, help="Optional path to write highlighted diff PNG."
+    )
+    p_vis.add_argument(
+        "--threshold",
+        type=float,
+        default=0.0,
+        help="Maximum allowed changed pixel ratio between 0.0 and 1.0 (default: 0.0).",
+    )
+    p_vis.add_argument(
+        "--channel-tolerance",
+        type=int,
+        default=0,
+        help="Per-channel delta (0-255) ignored before counting a pixel as changed.",
+    )
+    p_vis.add_argument(
+        "--json-out", default=None, help="Write structured JSON diff report to path."
     )
 
     return parser
@@ -237,6 +263,35 @@ def main(argv: list[str] | None = None) -> int:
                 f"estimated_duration={script.estimated_duration():.2f}s"
             )
         return 0
+
+    if args.command == "visual-diff":
+        try:
+            diff_res = compare_pngs(
+                args.baseline,
+                args.current,
+                threshold=args.threshold,
+                channel_tolerance=args.channel_tolerance,
+                diff_out=args.diff_out,
+            )
+        except (FileNotFoundError, VisualDiffError) as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 2
+
+        if args.json_out:
+            out_p = Path(args.json_out)
+            out_p.parent.mkdir(parents=True, exist_ok=True)
+            out_p.write_text(
+                json.dumps(diff_res.to_dict(), indent=2, ensure_ascii=False) + "\n",
+                encoding="utf-8",
+            )
+
+        status = "PASSED" if diff_res.passed else "FAILED"
+        print(
+            f"[godot-qa] {status} | changed={diff_res.changed_pixels}/{diff_res.total_pixels} "
+            f"({diff_res.changed_ratio:.4%}) mean_delta={diff_res.mean_abs_delta:.2f} "
+            f"threshold={diff_res.threshold:.4%}"
+        )
+        return 0 if diff_res.passed else 1
 
     return 2
 

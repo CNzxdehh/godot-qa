@@ -2,6 +2,13 @@
 
 All notable changes to `godot-qa` will be documented in this file.
 
+## [0.4.0] - 2026-12-15
+
+### Added
+- Pure-stdlib `godot-qa visual-diff` CLI subcommand and `src/godot_qa/visual_diff.py` engine for comparing 8-bit non-interlaced RGB/RGBA PNG images with zero runtime dependencies.
+- Visual regression metrics (`VisualDiffResult` in `src/godot_qa/models.py`): `changed_pixels`, `total_pixels`, `changed_ratio`, `mean_abs_delta`, SHA-256 digests, configurable `--threshold` and `--channel-tolerance`, optional `--json-out`, and `--diff-out` PNG generation (highlighting changed pixels and dimming unchanged regions).
+- Unit tests (`tests/test_visual_diff.py` and `tests/test_cli.py`) using stdlib-generated PNG fixtures covering identical images, changed pixels, threshold pass/fail, RGBA alpha deltas, scanline filters, and corrupted/unsupported PNG inputs.
+
 ## [0.3.1] - 2026-12-14
 
 ### Added
