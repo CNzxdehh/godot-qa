@@ -1,5 +1,5 @@
 name: "Godot QA"
-description: "Automated Godot 4.3+ setup, headless smoke testing, and PR feedback"
+description: "Automated Godot 4.3+ setup, headless smoke testing, visual diffing, and PR feedback"
 author: "CNzxdehh"
 branding:
   icon: "check-circle"
@@ -54,6 +54,34 @@ inputs:
     description: "Path to write the Markdown report"
     required: false
     default: "qa-report.md"
+  baseline-image:
+    description: "Optional path to a baseline 8-bit RGB/RGBA PNG for visual regression diffing"
+    required: false
+    default: ""
+  current-image:
+    description: "Optional path to a current 8-bit RGB/RGBA PNG for visual regression diffing"
+    required: false
+    default: ""
+  visual-threshold:
+    description: "Maximum allowed changed pixel ratio (0.0 to 1.0) for visual diffing"
+    required: false
+    default: "0.0"
+  visual-channel-tolerance:
+    description: "Per-channel delta (0-255) ignored before counting a pixel as changed"
+    required: false
+    default: "0"
+  visual-json-out:
+    description: "Path to write the visual diff JSON report"
+    required: false
+    default: "visual-diff.json"
+  visual-diff-out:
+    description: "Path to write the highlighted visual diff PNG"
+    required: false
+    default: "visual-diff.png"
+  visual-artifact-name:
+    description: "GitHub Actions artifact name for uploaded visual diff outputs"
+    required: false
+    default: "godot-qa-visual-diff"
 
 outputs:
   passed:
@@ -68,6 +96,15 @@ outputs:
   report-markdown:
     description: "Path to the generated Markdown report"
     value: ${{ inputs.markdown-out }}
+  visual-passed:
+    description: "Whether the optional visual diff passed (true/false, empty if skipped)"
+    value: ${{ steps.run-visual-diff.outputs.passed }}
+  visual-report-json:
+    description: "Path to the generated visual diff JSON report"
+    value: ${{ inputs.visual-json-out }}
+  visual-diff-image:
+    description: "Path to the generated visual diff PNG"
+    value: ${{ inputs.visual-diff-out }}
 
 runs:
   using: "composite"
@@ -253,14 +290,81 @@ runs:
         fi
         echo "exit-code=${RC}" >> "$GITHUB_OUTPUT"
 
+    - name: Run godot-qa visual-diff
+      id: run-visual-diff
+      if: ${{ inputs.baseline-image != '' || inputs.current-image != '' }}
+      shell: bash
+      env:
+        INPUT_BASELINE: ${{ inputs.baseline-image }}
+        INPUT_CURRENT: ${{ inputs.current-image }}
+        INPUT_THRESHOLD: ${{ inputs.visual-threshold }}
+        INPUT_TOLERANCE: ${{ inputs.visual-channel-tolerance }}
+        INPUT_JSON_OUT: ${{ inputs.visual-json-out }}
+        INPUT_DIFF_OUT: ${{ inputs.visual-diff-out }}
+      run: |
+        set +e
+        if [ -z "$INPUT_BASELINE" ] || [ -z "$INPUT_CURRENT" ]; then
+          echo "::error::Both baseline-image and current-image must be provided for visual diff."
+          echo "passed=false" >> "$GITHUB_OUTPUT"
+          echo "exit-code=2" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+        python -m godot_qa.cli visual-diff \
+          --baseline "$INPUT_BASELINE" \
+          --current "$INPUT_CURRENT" \
+          --threshold "$INPUT_THRESHOLD" \
+          --channel-tolerance "$INPUT_TOLERANCE" \
+          --diff-out "$INPUT_DIFF_OUT" \
+          --json-out "$INPUT_JSON_OUT"
+        RC=$?
+        if [ "$RC" -eq 0 ]; then
+          echo "passed=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "passed=false" >> "$GITHUB_OUTPUT"
+        fi
+        echo "exit-code=${RC}" >> "$GITHUB_OUTPUT"
+
+    - name: Upload visual diff artifacts
+      if: ${{ always() && (inputs.baseline-image != '' || inputs.current-image != '') }}
+      uses: actions/upload-artifact@v4
+      with:
+        name: ${{ inputs.visual-artifact-name }}
+        path: |
+          ${{ inputs.visual-diff-out }}
+          ${{ inputs.visual-json-out }}
+        if-no-files-found: ignore
+
+    - name: Append visual diff summary to Markdown report
+      if: ${{ always() && (inputs.baseline-image != '' || inputs.current-image != '') }}
+      shell: bash
+      env:
+        INPUT_MARKDOWN_OUT: ${{ inputs.markdown-out }}
+        INPUT_VISUAL_JSON_OUT: ${{ inputs.visual-json-out }}
+        INPUT_ARTIFACT_NAME: ${{ inputs.visual-artifact-name }}
+        RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}#artifacts
+      run: |
+        python - << 'EOF'
+        import os
+        from godot_qa.reporter import append_visual_diff_markdown
+
+        append_visual_diff_markdown(
+            os.environ["INPUT_MARKDOWN_OUT"],
+            os.environ["INPUT_VISUAL_JSON_OUT"],
+            artifact_name=os.environ.get("INPUT_ARTIFACT_NAME") or None,
+            artifact_url=os.environ.get("RUN_URL") or None,
+        )
+        EOF
+
     - name: Post or update PR comment
       if: ${{ always() && github.event_name == 'pull_request' && inputs.post-pr-comment == 'true' }}
       uses: actions/github-script@v7
       continue-on-error: true
+      env:
+        INPUT_MARKDOWN_OUT: ${{ inputs.markdown-out }}
       with:
         script: |
           const fs = require('fs');
-          const reportPath = `${{ inputs.markdown-out }}`;
+          const reportPath = process.env.INPUT_MARKDOWN_OUT;
           if (!fs.existsSync(reportPath)) {
             core.info(`Markdown report not found at ${reportPath}; skipping PR comment.`);
             return;
@@ -277,9 +381,21 @@ runs:
             await github.rest.issues.createComment({ owner, repo, issue_number, body });
           }
 
-    - name: Enforce smoke check status
-      if: ${{ steps.run-qa.outputs.passed != 'true' }}
+    - name: Enforce smoke check and visual diff status
+      if: ${{ steps.run-qa.outputs.passed != 'true' || ((inputs.baseline-image != '' || inputs.current-image != '') && steps.run-visual-diff.outputs.passed != 'true') }}
       shell: bash
+      env:
+        SMOKE_PASSED: ${{ steps.run-qa.outputs.passed }}
+        SMOKE_EXIT_CODE: ${{ steps.run-qa.outputs.exit-code }}
+        VISUAL_PASSED: ${{ steps.run-visual-diff.outputs.passed }}
+        VISUAL_EXIT_CODE: ${{ steps.run-visual-diff.outputs.exit-code }}
+        BASELINE_IMAGE: ${{ inputs.baseline-image }}
+        CURRENT_IMAGE: ${{ inputs.current-image }}
       run: |
-        echo "::error::godot-qa smoke check failed (exit code: ${{ steps.run-qa.outputs.exit-code }})."
+        if [ "$SMOKE_PASSED" != "true" ]; then
+          echo "::error::godot-qa smoke check failed (exit code: ${SMOKE_EXIT_CODE})."
+        fi
+        if [ -n "$BASELINE_IMAGE$CURRENT_IMAGE" ] && [ "$VISUAL_PASSED" != "true" ]; then
+          echo "::error::godot-qa visual-diff failed (exit code: ${VISUAL_EXIT_CODE})."
+        fi
         exit 1

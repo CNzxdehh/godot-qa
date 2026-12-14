@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 
 from godot_qa.models import SmokeCheckResult
 
@@ -143,6 +144,59 @@ def render_markdown_report(result: SmokeCheckResult) -> str:
         )
 
     return "\n".join(lines)
+
+
+def render_visual_diff_markdown(
+    diff_data: dict[str, Any],
+    *,
+    artifact_name: str | None = None,
+    artifact_url: str | None = None,
+) -> str:
+    """Render a Markdown summary section for a visual-diff JSON report."""
+    status_label = "PASSED" if diff_data.get("passed") else "FAILED"
+    width = diff_data.get("width", 0)
+    height = diff_data.get("height", 0)
+    changed = diff_data.get("changed_pixels", 0)
+    total = diff_data.get("total_pixels", 0)
+    ratio = float(diff_data.get("changed_ratio", 0.0))
+    threshold = float(diff_data.get("threshold", 0.0))
+    mean_delta = float(diff_data.get("mean_abs_delta", 0.0))
+
+    lines = [
+        f"### Visual Regression Check: {status_label}",
+        "",
+        "| Metric | Value |",
+        "| :--- | :--- |",
+        f"| Dimensions | `{width}x{height}` |",
+        f"| Changed Pixels | `{changed} / {total}` (`{ratio:.4%}`) |",
+        f"| Threshold | `{threshold:.4%}` |",
+        f"| Mean Abs Delta | `{mean_delta:.4f}` |",
+    ]
+    if artifact_url:
+        label = artifact_name or "Workflow Artifacts"
+        lines.append(f"| Diff Artifact | [{label}]({artifact_url}) |")
+    lines.append("")
+    return "\n".join(lines)
+
+
+def append_visual_diff_markdown(
+    markdown_path: str | Path,
+    visual_json_path: str | Path,
+    *,
+    artifact_name: str | None = None,
+    artifact_url: str | None = None,
+) -> None:
+    """Append a visual diff summary section to an existing Markdown report."""
+    md_p = Path(markdown_path)
+    json_p = Path(visual_json_path)
+    if not md_p.is_file() or not json_p.is_file():
+        return
+    diff_data = json.loads(json_p.read_text(encoding="utf-8"))
+    section = render_visual_diff_markdown(
+        diff_data, artifact_name=artifact_name, artifact_url=artifact_url
+    )
+    existing = md_p.read_text(encoding="utf-8").rstrip()
+    md_p.write_text(f"{existing}\n\n{section}", encoding="utf-8")
 
 
 def write_reports(

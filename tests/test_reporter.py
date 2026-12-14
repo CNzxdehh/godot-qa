@@ -3,9 +3,11 @@ from pathlib import Path
 
 from godot_qa.models import DiagnosticEntry, SmokeCheckResult
 from godot_qa.reporter import (
+    append_visual_diff_markdown,
     render_github_annotations,
     render_json_report,
     render_markdown_report,
+    render_visual_diff_markdown,
 )
 
 
@@ -92,3 +94,41 @@ def test_render_github_annotations_emits_fallback_on_crash() -> None:
     annotations = render_github_annotations(result)
     assert len(annotations) == 1
     assert annotations[0].startswith("::error title=godot-qa::Smoke check timed out")
+
+
+def test_render_and_append_visual_diff_markdown(tmp_path: Path) -> None:
+    diff_payload = {
+        "passed": False,
+        "width": 1280,
+        "height": 720,
+        "total_pixels": 921600,
+        "changed_pixels": 9216,
+        "changed_ratio": 0.01,
+        "mean_abs_delta": 1.25,
+        "threshold": 0.005,
+    }
+    section = render_visual_diff_markdown(
+        diff_payload,
+        artifact_name="godot-qa-visual-diff",
+        artifact_url="https://example.com/runs/123#artifacts",
+    )
+    assert "### Visual Regression Check: FAILED" in section
+    assert "`1280x720`" in section
+    assert "[godot-qa-visual-diff](https://example.com/runs/123#artifacts)" in section
+
+    md_path = tmp_path / "qa-report.md"
+    json_path = tmp_path / "visual-diff.json"
+    md_path.write_text(
+        "<!-- godot-qa-report -->\n## godot-qa Smoke Check: PASSED\n", encoding="utf-8"
+    )
+    json_path.write_text(json.dumps(diff_payload), encoding="utf-8")
+
+    append_visual_diff_markdown(
+        md_path,
+        json_path,
+        artifact_name="godot-qa-visual-diff",
+        artifact_url="https://example.com/runs/123#artifacts",
+    )
+    merged = md_path.read_text(encoding="utf-8")
+    assert "<!-- godot-qa-report -->" in merged
+    assert "### Visual Regression Check: FAILED" in merged

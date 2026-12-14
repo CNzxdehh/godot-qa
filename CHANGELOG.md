@@ -2,6 +2,14 @@
 
 All notable changes to `godot-qa` will be documented in this file.
 
+## [0.5.0] - 2026-12-15
+
+### Added
+- Integrated optional `visual-diff` support into `action.yml` (`baseline-image`, `current-image`, `visual-threshold`, `visual-channel-tolerance`, `visual-json-out`, `visual-diff-out`, `visual-artifact-name`, plus `visual-passed`, `visual-report-json`, and `visual-diff-image` outputs) while keeping existing behavior unchanged when no images are supplied.
+- Automatic upload of visual diff PNG and JSON reports via `actions/upload-artifact@v4`, and automatic inclusion of a Visual Regression Check summary table with workflow artifacts link in the sticky PR Markdown comment (`render_visual_diff_markdown` / `append_visual_diff_markdown` in `src/godot_qa/reporter.py`).
+- End-to-end Action visual-diff integration test on both `ubuntu-latest` and `windows-latest` in `.github/workflows/ci.yml`.
+- Unit tests for visual diff Markdown rendering and report appending in `tests/test_reporter.py`.
+
 ## [0.4.0] - 2026-12-15
 
 ### Added

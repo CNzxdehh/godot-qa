@@ -77,7 +77,19 @@ jobs:
           assert "PASSED" in md
           print("Real Godot 4.3 integration test verified successfully.")
           EOF
-      - name: Run real Godot 4.3-stable declarative JSON playback test
+      - name: Generate PNG fixtures for Action visual-diff integration
+        shell: bash
+        run: |
+          python - << 'EOF'
+          from pathlib import Path
+          from godot_qa.visual_diff import encode_rgba_png
+
+          pixels = bytes([32, 96, 160, 255] * 16)
+          png = encode_rgba_png(4, 4, pixels)
+          Path("ci-baseline.png").write_bytes(png)
+          Path("ci-current.png").write_bytes(png)
+          EOF
+      - name: Run real Godot 4.3-stable playback and visual-diff Action test
         uses: ./
         with:
           project-path: ./examples/demo_project
@@ -88,7 +100,13 @@ jobs:
           post-pr-comment: "false"
           json-out: demo-playback-report.json
           markdown-out: demo-playback-report.md
-      - name: Verify real Godot playback report
+          baseline-image: ci-baseline.png
+          current-image: ci-current.png
+          visual-threshold: "0.0"
+          visual-json-out: demo-visual-diff.json
+          visual-diff-out: demo-visual-diff.png
+          visual-artifact-name: godot-qa-visual-diff-${{ matrix.os }}
+      - name: Verify real Godot playback and visual-diff reports
         shell: bash
         run: |
           python - << 'EOF'
@@ -98,5 +116,12 @@ jobs:
           report = json.loads(Path("demo-playback-report.json").read_text(encoding="utf-8"))
           assert report["passed"] is True, report
           assert report["error_count"] == 0, report
-          print("Real Godot 4.3 playback integration test verified successfully.")
+          vdiff = json.loads(Path("demo-visual-diff.json").read_text(encoding="utf-8"))
+          assert vdiff["passed"] is True, vdiff
+          assert vdiff["changed_pixels"] == 0, vdiff
+          assert Path("demo-visual-diff.png").is_file()
+          md = Path("demo-playback-report.md").read_text(encoding="utf-8")
+          assert "### Visual Regression Check: PASSED" in md
+          assert "#artifacts" in md
+          print("Real Godot 4.3 playback and visual-diff integration verified.")
           EOF

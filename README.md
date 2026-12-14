@@ -15,7 +15,7 @@ Existing Godot CI tools focus on exporting binaries, leaving broken scenes, miss
 - **Headless Smoke Testing**: Launches your main or target scene, parses `SCRIPT ERROR`, `ERROR:`, shader errors, and missing `ext_resource` logs into structured diagnostics, and fails CI on regressions.
 - **Sticky PR Comments & Inline Annotations**: Automatically posts or updates a Markdown diagnostic summary comment on pull requests (`post-pr-comment: "true"`) and emits inline GitHub Actions annotations (`::error` / `::warning`) via `--github-annotations` (auto-enabled on PRs).
 - **Deterministic Recording (`--write-movie` + FFmpeg)**: Local/GPU or virtual-display CLI workflow that captures fixed-FPS gameplay clips without OBS, transcodes to MP4/GIF, and extracts keyframe thumbnails.
-- **Visual Regression Diffing (`visual-diff`)**: Pure-stdlib 8-bit RGB/RGBA PNG comparison CLI computing changed pixel count/ratio, mean absolute channel delta, threshold gating, and highlighted diff PNG output with zero third-party dependencies.
+- **Visual Regression Diffing (CLI + GitHub Action)**: Pure-stdlib 8-bit RGB/RGBA PNG comparison (`visual-diff`) computing changed pixel count/ratio, mean absolute channel delta, threshold gating, highlighted diff PNG output, workflow artifact uploads, and PR comment summaries with artifact links.
 - **Declarative JSON Input Playback**: Replay timed keyboard, mouse click, wait, and scene-change steps via `--input-script` (JSON-only, zero runtime dependencies) using Godot's built-in `Input.parse_input_event` across Linux, Windows, and macOS.
 - **Gated Multi-Platform Export**: Reads `export_presets.cfg`, runs a smoke check gate first, and only exports release binaries when the project passes.
 - **Structured Reports for Humans & AI Agents**: Outputs both GitHub-flavored Markdown (for PR comments) and machine-readable JSON (for automated triage and agent feedback loops).
@@ -27,7 +27,7 @@ Existing Godot CI tools focus on exporting binaries, leaving broken scenes, miss
 Install directly from GitHub:
 
 ```bash
-pip install "git+https://github.com/CNzxdehh/godot-qa.git@v0.4.0"
+pip install "git+https://github.com/CNzxdehh/godot-qa.git@v0.5.0"
 ```
 
 Once published to PyPI:
@@ -103,18 +103,24 @@ jobs:
         with:
           python-version: "3.12"
       - name: Run godot-qa
-        uses: CNzxdehh/godot-qa@v0.4.0
+        uses: CNzxdehh/godot-qa@v0.5.0
         with:
           project-path: "."
           godot-version: "4.3-stable"
           duration: "4"
           # Optional: path to a JSON input playback script in your repository
           # input-script: "./test/playback.json"
+          # Optional: enable visual regression comparison and upload diff artifacts
+          # baseline-image: "./tests/baseline.png"
+          # current-image: "./artifacts/current.png"
+          # visual-threshold: "0.01"
           verify-checksum: "true"
           github-annotations: "auto"
           fail-on-warning: "false"
           post-pr-comment: "true"
 ```
+
+When `baseline-image` and `current-image` are provided, the Action runs `visual-diff`, uploads the diff PNG and JSON report via `actions/upload-artifact@v4` (under `visual-artifact-name`), appends a Visual Regression Check summary with a link to the workflow run artifacts page to the sticky PR comment, and fails the job if the threshold is exceeded. When both image inputs are omitted, visual diffing is skipped completely.
 
 ### Checksum Verification Policy
 
@@ -122,7 +128,7 @@ When `godot-bin` is not provided, `action.yml` downloads the requested Godot rel
 
 If you target a custom or pre-release tag that does not publish `SHA512-SUMS.txt`, verification fails closed by default. To proceed explicitly for such builds, either pass your own pre-installed `godot-bin` or set `verify-checksum: "false"` (which emits a warning annotation before extracting).
 
-## Visual Regression Diffing (CLI MVP)
+## Visual Regression Diffing (CLI & Action)
 
 `godot-qa visual-diff` compares two 8-bit non-interlaced RGB or RGBA PNG images using pure Python standard library (`zlib`, `struct`, `hashlib`) with zero third-party dependencies:
 
@@ -199,7 +205,8 @@ godot-qa record --project ./examples/demo_project --input-script ./examples/demo
 - **v0.3.0**: Declarative JSON input playback scripts (`--input-script`, `validate-script`, cross-platform `SceneTree` driver, and Action support).
 - **v0.3.1**: Windows + Ubuntu real Godot 4.3 integration CI matrix, SHA512 checksum verification for auto-downloaded Godot archives, and optional `--github-annotations` workflow commands.
 - **v0.4.0**: Pure-stdlib `visual-diff` CLI for comparing 8-bit RGB/RGBA PNG screenshots, with metrics and highlighted diff PNG output.
-- **v0.5.0**: PR visual regression integration (baseline artifacts, Action support, and report links).
+- **v0.5.0**: GitHub Action visual regression integration (`baseline-image`/`current-image` inputs, `actions/upload-artifact@v4`, and PR comment summaries with artifact links).
+- **v0.6.0**: Multi-scene test suites and configuration file (`godot-qa.json`) for batch smoke checks and visual regression runs.
 
 ## Contributing
 
