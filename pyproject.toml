@@ -1,0 +1,55 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "godot-qa"
+version = "0.1.0"
+description = "Automated smoke testing, deterministic Movie Maker recording, and PR visual feedback CLI & GitHub Action for Godot 4.3+"
+readme = "README.md"
+license = {text = "MIT"}
+requires-python = ">=3.10"
+authors = [
+    {name = "CNzxdehh"}
+]
+keywords = ["godot", "godot4", "ci", "testing", "smoke-test", "movie-maker", "gamedev", "github-actions"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Games/Entertainment",
+    "Topic :: Software Development :: Quality Assurance",
+    "Topic :: Software Development :: Testing",
+]
+dependencies = []
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.6.0",
+]
+
+[project.scripts]
+godot-qa = "godot_qa.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/CNzxdehh/godot-qa"
+Repository = "https://github.com/CNzxdehh/godot-qa"
+Issues = "https://github.com/CNzxdehh/godot-qa/issues"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"

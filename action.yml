@@ -1,0 +1,75 @@
+name: "Godot QA"
+description: "Automated smoke testing, deterministic Movie Maker recording, and PR visual feedback for Godot 4.3+"
+author: "CNzxdehh"
+branding:
+  icon: "check-circle"
+  color: "blue"
+
+inputs:
+  project-path:
+    description: "Path to the Godot 4 project directory containing project.godot"
+    required: false
+    default: "."
+  scene:
+    description: "Optional scene path to test or record (e.g. res://main.tscn)"
+    required: false
+    default: ""
+  duration:
+    description: "Smoke test duration in seconds"
+    required: false
+    default: "4"
+  godot-bin:
+    description: "Explicit path to the Godot 4 executable (auto-detected if empty)"
+    required: false
+    default: ""
+  fail-on-warning:
+    description: "Fail the check if Godot emits warnings"
+    required: false
+    default: "false"
+  json-out:
+    description: "Path to write the JSON report"
+    required: false
+    default: "qa-report.json"
+  markdown-out:
+    description: "Path to write the Markdown report"
+    required: false
+    default: "qa-report.md"
+
+outputs:
+  passed:
+    description: "Whether the smoke check passed (true/false)"
+    value: ${{ steps.run-qa.outputs.passed }}
+  report-json:
+    description: "Path to the generated JSON report"
+    value: ${{ inputs.json-out }}
+  report-markdown:
+    description: "Path to the generated Markdown report"
+    value: ${{ inputs.markdown-out }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Install godot-qa
+      shell: bash
+      run: python -m pip install --upgrade "${{ github.action_path }}"
+
+    - name: Run godot-qa check
+      id: run-qa
+      shell: bash
+      run: |
+        ARGS=(check --project "${{ inputs.project-path }}" --duration "${{ inputs.duration }}" --json-out "${{ inputs.json-out }}" --markdown-out "${{ inputs.markdown-out }}")
+        if [ -n "${{ inputs.scene }}" ]; then
+          ARGS+=(--scene "${{ inputs.scene }}")
+        fi
+        if [ -n "${{ inputs.godot-bin }}" ]; then
+          ARGS+=(--godot-bin "${{ inputs.godot-bin }}")
+        fi
+        if [ "${{ inputs.fail-on-warning }}" = "true" ]; then
+          ARGS+=(--fail-on-warning)
+        fi
+        if godot-qa "${ARGS[@]}"; then
+          echo "passed=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "passed=false" >> "$GITHUB_OUTPUT"
+          exit 1
+        fi

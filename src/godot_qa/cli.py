@@ -1,0 +1,169 @@
+"""Command-line interface for godot-qa."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from godot_qa import __version__
+from godot_qa.engine import (
+    find_ffmpeg_binary,
+    find_godot_binary,
+    get_godot_version_string,
+    is_supported_godot_version,
+    parse_godot_version,
+)
+from godot_qa.exporter import parse_export_presets, run_gated_export
+from godot_qa.models import DoctorResult
+from godot_qa.recorder import record_movie
+from godot_qa.reporter import write_reports
+from godot_qa.runner import run_smoke_check
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="godot-qa",
+        description="Automated smoke testing, Movie Maker recording, and gated export for Godot 4.3+.",
+    )
+    parser.add_argument("--version", action="version", version=f"godot-qa {__version__}")
+
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    # doctor
+    p_doc = subparsers.add_parser("doctor", help="Inspect local Godot 4, FFmpeg, and project setup.")
+    p_doc.add_argument("--project", default=".", help="Path to Godot project directory.")
+    p_doc.add_argument("--godot-bin", default=None, help="Explicit path to Godot 4 binary.")
+    p_doc.add_argument("--json", action="store_true", dest="as_json", help="Print machine-readable JSON.")
+
+    # check
+    p_chk = subparsers.add_parser("check", help="Pre-heat imports and run a headless smoke check.")
+    p_chk.add_argument("--project", default=".", help="Path to Godot project directory.")
+    p_chk.add_argument("--scene", default=None, help="Optional scene path (e.g. res://main.tscn).")
+    p_chk.add_argument("--duration", type=float, default=4.0, help="Run duration in seconds.")
+    p_chk.add_argument("--fps", type=int, default=30, help="Fixed simulation FPS.")
+    p_chk.add_argument("--godot-bin", default=None, help="Explicit path to Godot 4 binary.")
+    p_chk.add_argument("--no-headless", action="store_true", help="Run with display window enabled.")
+    p_chk.add_argument("--no-preheat", action="store_true", help="Skip `--import` cache pre-heat.")
+    p_chk.add_argument("--fail-on-warning", action="store_true", help="Fail if warnings are logged.")
+    p_chk.add_argument("--json-out", default=None, help="Write structured JSON report to path.")
+    p_chk.add_argument("--markdown-out", default=None, help="Write PR Markdown report to path.")
+
+    # record
+    p_rec = subparsers.add_parser("record", help="Capture deterministic footage via Movie Maker + FFmpeg.")
+    p_rec.add_argument("--project", default=".", help="Path to Godot project directory.")
+    p_rec.add_argument("--scene", default=None, help="Optional scene path to record.")
+    p_rec.add_argument("--duration", type=float, default=5.0, help="Recording duration in seconds.")
+    p_rec.add_argument("--fps", type=int, default=30, help="Fixed Movie Maker FPS.")
+    p_rec.add_argument("--resolution", default="1280x720", help="Window resolution (WxH).")
+    p_rec.add_argument("--output", default=".godot-qa/demo.mp4", help="Output video path.")
+    p_rec.add_argument("--gif", action="store_true", help="Also generate a palette-optimized GIF.")
+    p_rec.add_argument("--godot-bin", default=None, help="Explicit path to Godot 4 binary.")
+    p_rec.add_argument("--ffmpeg-bin", default=None, help="Explicit path to FFmpeg binary.")
+
+    # export
+    p_exp = subparsers.add_parser("export", help="Run smoke check gate and export a Godot preset.")
+    p_exp.add_argument("--project", default=".", help="Path to Godot project directory.")
+    p_exp.add_argument("--preset", required=True, help="Export preset name from export_presets.cfg.")
+    p_exp.add_argument("--output", required=True, help="Export destination file path.")
+    p_exp.add_argument("--debug", action="store_true", help="Export a debug build instead of release.")
+    p_exp.add_argument("--skip-smoke", action="store_true", help="Skip pre-export smoke check gate.")
+    p_exp.add_argument("--godot-bin", default=None, help="Explicit path to Godot 4 binary.")
+
+    return parser
+
+
+def _require_godot(explicit_path: str | None) -> str:
+    godot_bin = find_godot_binary(explicit_path)
+    if not godot_bin:
+        print("Error: Godot 4 executable not found. Pass --godot-bin or set GODOT_BIN.", file=sys.stderr)
+        raise SystemExit(2)
+    return godot_bin
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+
+    if args.command == "doctor":
+        project_path = Path(args.project).resolve()
+        godot_bin = find_godot_binary(args.godot_bin)
+        version_str = get_godot_version_string(godot_bin) if godot_bin else None
+        supported = is_supported_godot_version(parse_godot_version(version_str or ""))
+        ffmpeg_bin = find_ffmpeg_binary()
+        project_valid = (project_path / "project.godot").is_file()
+        presets = [p.name for p in parse_export_presets(project_path)] if project_valid else []
+
+        res = DoctorResult(
+            godot_bin=godot_bin,
+            godot_version=version_str,
+            godot_supported=supported,
+            ffmpeg_bin=ffmpeg_bin,
+            project_valid=project_valid,
+            export_presets=presets,
+        )
+        if args.as_json:
+            print(json.dumps(res.to_dict(), indent=2))
+        else:
+            print(f"Godot binary : {res.godot_bin or 'NOT FOUND'}")
+            print(f"Godot version: {res.godot_version or 'unknown'} ({'OK' if res.godot_supported else 'Requires 4.3+'})")
+            print(f"FFmpeg       : {res.ffmpeg_bin or 'NOT FOUND (optional, needed for MP4/GIF)'}")
+            print(f"Project valid: {res.project_valid} ({project_path})")
+            print(f"Export presets: {', '.join(res.export_presets) if res.export_presets else 'none'}")
+        return 0 if res.ok else 1
+
+    if args.command == "check":
+        godot_bin = _require_godot(args.godot_bin)
+        result = run_smoke_check(
+            godot_bin,
+            args.project,
+            scene=args.scene,
+            duration=args.duration,
+            fps=args.fps,
+            headless=not args.no_headless,
+            preheat=not args.no_preheat,
+            fail_on_warning=args.fail_on_warning,
+        )
+        write_reports(result, json_out=args.json_out, markdown_out=args.markdown_out)
+        status = "PASSED" if result.passed else "FAILED"
+        print(
+            f"[godot-qa] {status} | errors={result.error_count} warnings={result.warning_count} "
+            f"exit={result.exit_code} duration={result.duration_seconds:.2f}s"
+        )
+        return 0 if result.passed else 1
+
+    if args.command == "record":
+        godot_bin = _require_godot(args.godot_bin)
+        result = record_movie(
+            godot_bin,
+            args.project,
+            args.output,
+            scene=args.scene,
+            duration=args.duration,
+            fps=args.fps,
+            resolution=args.resolution,
+            make_gif=args.gif,
+            ffmpeg_bin=args.ffmpeg_bin,
+        )
+        print(json.dumps(result.to_dict(), indent=2))
+        return 0 if result.success else 1
+
+    if args.command == "export":
+        godot_bin = _require_godot(args.godot_bin)
+        result = run_gated_export(
+            godot_bin,
+            args.project,
+            args.preset,
+            args.output,
+            debug=args.debug,
+            skip_smoke=args.skip_smoke,
+        )
+        print(json.dumps(result.to_dict(), indent=2))
+        return 0 if result.success else 1
+
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
