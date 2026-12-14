@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from godot_qa.models import SmokeCheckResult, VisualDiffResult
+from godot_qa.playback import parse_capture_times
 from godot_qa.runner import run_smoke_check
 from godot_qa.visual_diff import VisualDiffError, compare_pngs
 
@@ -33,6 +34,8 @@ class SuiteTestCase:
     diff_out: str | None = None
     visual_threshold: float = 0.0
     visual_channel_tolerance: int = 0
+    capture_at: list[float] = field(default_factory=list)
+    capture_dir: str | None = None
 
 
 @dataclass(slots=True)
@@ -59,6 +62,7 @@ class SuiteCaseResult:
             "smoke": self.smoke.to_dict(),
             "visual": self.visual.to_dict() if self.visual else None,
             "visual_error": self.visual_error,
+            "captured_images": list(self.smoke.captured_images),
         }
 
 
@@ -176,6 +180,11 @@ def load_suite_config(config_path: str | Path) -> SuiteConfig:
     def_vtol = _require_channel_tolerance(
         defaults.get("visual_channel_tolerance", 0), "defaults.visual_channel_tolerance"
     )
+    def_cap_dir = _resolve_opt_path(base_dir, defaults.get("capture_dir"), "defaults.capture_dir")
+    try:
+        def_cap_at = parse_capture_times(defaults.get("capture_at"))
+    except ValueError as exc:
+        raise SuiteConfigError(f"Invalid 'defaults.capture_at': {exc}") from exc
 
     raw_tests = raw.get("tests")
     if not isinstance(raw_tests, list) or not raw_tests:
@@ -218,13 +227,30 @@ def load_suite_config(config_path: str | Path) -> SuiteConfig:
                     f"Test '{name}': {label} file not found: {image_path}"
                 )
 
+        case_headless = _require_bool(item.get("headless", def_headless), "headless")
+        raw_cap_at = item.get("capture_at") if "capture_at" in item else def_cap_at
+        try:
+            case_cap_at = parse_capture_times(raw_cap_at)
+        except ValueError as exc:
+            raise SuiteConfigError(f"Test '{name}': invalid 'capture_at': {exc}") from exc
+        if case_cap_at and case_headless:
+            raise SuiteConfigError(
+                f"Test '{name}': capture_at requires 'headless': false "
+                "(Godot headless mode cannot capture viewport screenshots)."
+            )
+        case_cap_dir = (
+            _resolve_opt_path(base_dir, item.get("capture_dir"), "capture_dir")
+            if "capture_dir" in item
+            else def_cap_dir
+        )
+
         cases.append(
             SuiteTestCase(
                 name=name,
                 scene=scene.strip() if isinstance(scene, str) else None,
                 duration=_require_pos_number(item.get("duration", def_duration), "duration"),
                 fps=_require_positive_int(item.get("fps", def_fps), "fps"),
-                headless=_require_bool(item.get("headless", def_headless), "headless"),
+                headless=case_headless,
                 fail_on_warning=_require_bool(
                     item.get("fail_on_warning", def_fail_warn), "fail_on_warning"
                 ),
@@ -239,6 +265,8 @@ def load_suite_config(config_path: str | Path) -> SuiteConfig:
                     item.get("visual_channel_tolerance", def_vtol),
                     "visual_channel_tolerance",
                 ),
+                capture_at=case_cap_at,
+                capture_dir=case_cap_dir,
             )
         )
 
@@ -272,6 +300,9 @@ def run_suite(godot_bin: str, config_or_path: str | Path | SuiteConfig) -> Suite
             preheat=cfg.preheat and idx == 0,
             fail_on_warning=case.fail_on_warning,
             input_script=case.input_script,
+            capture_at=case.capture_at or None,
+            capture_dir=case.capture_dir,
+            capture_prefix=case.name,
         )
         visual: VisualDiffResult | None = None
         visual_error: str | None = None
@@ -340,6 +371,12 @@ def render_suite_markdown(result: SuiteResult) -> str:
         lines.append(
             f"| `{item.name}` | {scene_lbl} | {smoke_lbl} | {ew_lbl} | {vis_lbl} | **{row_stat}** |"
         )
+    captured_rows = [item for item in result.results if item.smoke.captured_images]
+    if captured_rows:
+        lines.extend(["", "### Captured Screenshots", ""])
+        for item in captured_rows:
+            joined = ", ".join(f"`{Path(p).name}`" for p in item.smoke.captured_images)
+            lines.append(f"- `{item.name}`: {joined}")
     lines.append("")
     return "\n".join(lines)
 

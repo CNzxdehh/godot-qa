@@ -151,3 +151,95 @@ def test_cli_validate_script_subcommand(tmp_path: Path, capsys) -> None:
     assert payload["version"] == 1
     assert payload["step_count"] == 1
     assert payload["estimated_duration_seconds"] == 0.25
+
+
+def test_parse_capture_times_and_driver_generation() -> None:
+    assert playback.parse_capture_times("1.0, 0.2") == [0.2, 1.0]
+    with pytest.raises(ValueError):
+        playback.parse_capture_times("-0.5")
+    with pytest.raises(ValueError):
+        playback.parse_capture_times("0.2,")
+
+    code = playback.generate_gdscript_driver(
+        None,
+        initial_scene="res://main.tscn",
+        captures=[(0.2, "/tmp/cap_01.png")],
+    )
+    assert "RenderingServer.frame_post_draw.connect(_on_frame_post_draw)" in code
+    assert "root.get_texture()" in code
+    assert "/tmp/cap_01.png" in code
+
+
+def test_run_smoke_check_capture_headless_guard_and_verification(
+    tmp_path: Path, monkeypatch
+) -> None:
+    (tmp_path / "project.godot").write_text("config_version=5\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="--no-headless"):
+        runner.run_smoke_check(
+            "/usr/bin/godot4",
+            tmp_path,
+            headless=True,
+            preheat=False,
+            capture_at=[0.2],
+        )
+
+    cap_dir = tmp_path / "caps"
+
+    def fake_run(cmd, **_kwargs):
+        assert "--headless" not in cmd
+        assert "--script" in cmd
+        (cap_dir / "capture_01_000200ms.png").write_bytes(b"PNG")
+        return SimpleNamespace(returncode=0, stdout="[godot-qa-capture] saved\n", stderr="")
+
+    monkeypatch.setattr(runner, "get_godot_version_string", lambda _b: "4.3.stable")
+    monkeypatch.setattr(runner.subprocess, "run", fake_run)
+
+    ok_res = runner.run_smoke_check(
+        "/usr/bin/godot4",
+        tmp_path,
+        headless=False,
+        preheat=False,
+        capture_at=[0.2],
+        capture_dir=cap_dir,
+    )
+    assert ok_res.passed is True
+    assert len(ok_res.captured_images) == 1
+
+    fail_res = runner.run_smoke_check(
+        "/usr/bin/godot4",
+        tmp_path,
+        headless=False,
+        preheat=False,
+        capture_at=[0.2, 0.9],
+        capture_dir=cap_dir,
+    )
+    assert fail_res.passed is False
+    assert any(d.category == "capture_error" for d in fail_res.diagnostics)
+
+
+def test_run_smoke_check_deletes_stale_captures(tmp_path: Path, monkeypatch) -> None:
+    (tmp_path / "project.godot").write_text("config_version=5\n", encoding="utf-8")
+    cap_dir = tmp_path / "caps"
+    cap_dir.mkdir()
+    stale = cap_dir / "capture_01_000200ms.png"
+    stale.write_bytes(b"old")
+
+    monkeypatch.setattr(runner, "get_godot_version_string", lambda _b: "4.3.stable")
+    monkeypatch.setattr(
+        runner.subprocess,
+        "run",
+        lambda *_a, **_kw: SimpleNamespace(returncode=0, stdout="", stderr=""),
+    )
+
+    res = runner.run_smoke_check(
+        "/usr/bin/godot4",
+        tmp_path,
+        headless=False,
+        preheat=False,
+        capture_at=[0.2],
+        capture_dir=cap_dir,
+    )
+
+    assert not stale.exists()
+    assert res.passed is False
+    assert any(d.category == "capture_error" for d in res.diagnostics)

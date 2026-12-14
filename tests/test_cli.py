@@ -7,7 +7,7 @@ from godot_qa.visual_diff import encode_rgba_png
 
 
 def test_version_constant() -> None:
-    assert __version__ == "0.7.0"
+    assert __version__ == "0.8.0"
 
 
 def test_doctor_json_mode(tmp_path: Path, monkeypatch, capsys) -> None:
@@ -137,3 +137,47 @@ def test_visual_diff_cli_writes_json_and_diff_png(tmp_path: Path, capsys) -> Non
     assert payload["passed"] is False
     assert payload["changed_pixels"] == 1
     assert payload["changed_ratio"] == 0.5
+
+
+def test_check_command_capture_at_rejects_headless(tmp_path: Path, capsys) -> None:
+    rc = cli.main(["check", "--project", str(tmp_path), "--capture-at", "0.2,1.0"])
+    assert rc == 2
+    assert "--no-headless" in capsys.readouterr().err
+
+
+def test_check_command_capture_at_forwards_options(tmp_path: Path, monkeypatch, capsys) -> None:
+    seen: dict[str, object] = {}
+    cap_png = tmp_path / "screens" / "capture_01_000200ms.png"
+
+    def fake_smoke(*_a, **kw):
+        seen.update(kw)
+        return SmokeCheckResult(
+            passed=True,
+            project_dir=str(tmp_path),
+            scene="res://main.tscn",
+            godot_version="4.3.stable",
+            exit_code=0,
+            duration_seconds=0.5,
+            captured_images=[str(cap_png)],
+        )
+
+    monkeypatch.setattr(cli, "_require_godot", lambda _p=None: "/usr/bin/godot4")
+    monkeypatch.setattr(cli, "run_smoke_check", fake_smoke)
+
+    rc = cli.main(
+        [
+            "check",
+            "--project",
+            str(tmp_path),
+            "--no-headless",
+            "--capture-at",
+            "1.0,0.2",
+            "--capture-dir",
+            str(tmp_path / "screens"),
+        ]
+    )
+    assert rc == 0
+    assert seen["headless"] is False
+    assert seen["capture_at"] == [0.2, 1.0]
+    assert seen["capture_dir"] == str(tmp_path / "screens")
+    assert "captures=1" in capsys.readouterr().out

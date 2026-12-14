@@ -15,7 +15,7 @@ Existing Godot CI tools focus on exporting binaries, leaving broken scenes, miss
 - **Headless Smoke Testing**: Launches your main or target scene, parses `SCRIPT ERROR`, `ERROR:`, shader errors, and missing `ext_resource` logs into structured diagnostics, and fails CI on regressions.
 - **Sticky PR Comments & Inline Annotations**: Automatically posts or updates a Markdown diagnostic summary comment on pull requests (`post-pr-comment: "true"`) and emits inline GitHub Actions annotations (`::error` / `::warning`) via `--github-annotations` (auto-enabled on PRs).
 - **Deterministic Recording (`--write-movie` + FFmpeg)**: Local/GPU or virtual-display CLI workflow that captures fixed-FPS gameplay clips without OBS, transcodes to MP4/GIF, and extracts keyframe thumbnails.
-- **Visual Regression Diffing (CLI + GitHub Action)**: Pure-stdlib 8-bit RGB/RGBA PNG comparison (`visual-diff`) computing changed pixel count/ratio, mean absolute channel delta, threshold gating, highlighted diff PNG output, workflow artifact uploads, and PR comment summaries with artifact links.
+- **Visual Regression Diffing (CLI + GitHub Action) & Keyframe Capture (CLI)**: Pure-stdlib 8-bit RGB/RGBA PNG comparison (`visual-diff`) plus automated timed PNG screenshot capture (`--capture-at` / `--capture-dir` in `check` and `capture_at` / `capture_dir` in `godot-qa.json` suites) for generating current frames during windowed or `xvfb-run` runs.
 - **Multi-Scene Test Suites (CLI + GitHub Action)**: Run batch smoke checks, input playback scripts, and optional per-test visual diffs from a single `godot-qa.json` config via `godot-qa suite` or the `suite-config` Action input, uploading aggregated JSON/Markdown reports and posting dedicated sticky PR comments.
 - **Declarative JSON Input Playback**: Replay timed keyboard, mouse click, wait, and scene-change steps via `--input-script` (JSON-only, zero runtime dependencies) using Godot's built-in `Input.parse_input_event` across Linux, Windows, and macOS.
 - **Gated Multi-Platform Export**: Reads `export_presets.cfg`, runs a smoke check gate first, and only exports release binaries when the project passes.
@@ -28,7 +28,7 @@ Existing Godot CI tools focus on exporting binaries, leaving broken scenes, miss
 Install directly from GitHub:
 
 ```bash
-pip install "git+https://github.com/CNzxdehh/godot-qa.git@v0.7.0"
+pip install "git+https://github.com/CNzxdehh/godot-qa.git@v0.8.0"
 ```
 
 Once published to PyPI:
@@ -58,6 +58,15 @@ godot-qa check --project ./examples/demo_project --duration 3 --markdown-out qa-
 ```
 
 Pass `--github-annotations` in CI to also emit `::error file=...,line=...::message` and `::warning` workflow annotations (omitting it keeps the CLI output unchanged).
+
+To capture timed PNG screenshots during a windowed run (or under `xvfb-run` on headless Linux), add `--no-headless --capture-at` and `--capture-dir`:
+
+```bash
+# On headless Linux CI, prefix with: xvfb-run -a
+godot-qa check --project ./examples/demo_project --no-headless --duration 2 --capture-at 0.2,1.0 --capture-dir ./artifacts/screens
+```
+
+*Display requirement: Godot 4.3 `--headless` mode does not render viewport frames and hangs on `frame_post_draw`. Requesting `--capture-at` (or `capture_at` in `godot-qa.json`) while headless fails fast with an explicit error prompting for `--no-headless` (`"headless": false`). On Windows, run `--no-headless` directly in a desktop session; on headless Linux, wrap with `xvfb-run -a`. Capture also works together with `--input-script` during playback.*
 
 ### 4. Record deterministic gameplay footage (local / display runner)
 
@@ -110,7 +119,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Run godot-qa
-        uses: CNzxdehh/godot-qa@v0.7.0
+        uses: CNzxdehh/godot-qa@v0.8.0
         with:
           project-path: "."
           godot-version: "4.3-stable"
@@ -196,8 +205,8 @@ godot-qa record --project ./examples/demo_project --input-script ./examples/demo
 ```
 
 - `version` must be `1`. `project_path` and all file paths are resolved relative to the config file's directory.
-- `defaults` sets `duration`, `fps`, `headless`, `preheat`, `fail_on_warning`, and optionally `visual_threshold` / `visual_channel_tolerance`.
-- Each `tests` entry requires a unique `name` and may override `scene`, `duration`, `fps`, `headless`, `fail_on_warning`, or `input_script`. Optional `baseline_image` and `current_image` must be supplied together; `diff_out` and the visual threshold/tolerance settings control the diff PNG and gate.
+- `defaults` sets `duration`, `fps`, `headless`, `preheat`, `fail_on_warning`, and optionally `visual_threshold` / `visual_channel_tolerance`, `capture_at` / `capture_dir`.
+- Each `tests` entry requires a unique `name` and may override `scene`, `duration`, `fps`, `headless`, `fail_on_warning`, `input_script`, `capture_at` (array of non-negative timestamps in seconds, requires `"headless": false`), or `capture_dir`. Optional `baseline_image` and `current_image` must be supplied together; `diff_out` and the visual threshold/tolerance settings control the diff PNG and gate.
 - Project pre-heating runs once before the first test when enabled. If any test fails, the command exits non-zero after all tests have run.
 - `--json-out` writes totals plus per-test smoke and visual results; `--markdown-out` writes a PR-ready table beginning with the `<!-- godot-qa-suite-report -->` marker.
 
@@ -249,7 +258,8 @@ In GitHub Actions, pass the same config through the `suite-config` input; the Ac
 - **v0.5.0**: GitHub Action visual regression integration (`baseline-image`/`current-image` inputs, `actions/upload-artifact@v4`, and PR comment summaries with artifact links).
 - **v0.6.0**: Multi-scene test suites and configuration file (`godot-qa.json`) via `godot-qa suite` for batch smoke checks, playback, and optional visual diffs.
 - **v0.7.0**: GitHub Action `suite-config` integration with suite artifact uploads and dedicated sticky PR comments.
-- **v0.8.0**: Automated keyframe capture hooks during headless/playback runs.
+- **v0.8.0**: Automated timed PNG keyframe capture in `check` (`--capture-at` / `--capture-dir`) and `suite` (`capture_at` / `capture_dir`), with fail-fast headless validation and `xvfb-run` Ubuntu CI verification.
+- **v0.9.0**: GitHub Action integration for automated keyframe capture and end-to-end capture-to-visual-diff workflows.
 
 ## Contributing
 

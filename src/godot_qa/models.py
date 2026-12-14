@@ -30,6 +30,7 @@ class SmokeCheckResult:
     timed_out: bool = False
     diagnostics: list[DiagnosticEntry] = field(default_factory=list)
     raw_log_excerpt: str = ""
+    captured_images: list[str] = field(default_factory=list)
 
     @property
     def error_count(self) -> int:
@@ -53,6 +54,7 @@ class SmokeCheckResult:
             "warning_count": self.warning_count,
             "diagnostics": [d.to_dict() for d in self.diagnostics],
             "raw_log_excerpt": self.raw_log_excerpt,
+            "captured_images": list(self.captured_images),
         }
 
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -181,23 +182,62 @@ def _expand_events(script: PlaybackScript) -> list[dict[str, Any]]:
     return expanded
 
 
+def parse_capture_times(raw: str | list[float | int] | None) -> list[float]:
+    """Parse and validate non-negative screenshot capture timestamps in seconds."""
+    if raw is None:
+        return []
+    items: list[Any]
+    if isinstance(raw, str):
+        stripped = raw.strip()
+        if not stripped:
+            return []
+        items = [part.strip() for part in stripped.split(",")]
+        if any(part == "" for part in items):
+            raise ValueError("capture_at contains an empty timestamp value.")
+    elif isinstance(raw, list):
+        items = raw
+    else:
+        raise ValueError("capture_at must be a comma-separated string or list of numbers.")
+
+    times: list[float] = []
+    for item in items:
+        if isinstance(item, bool):
+            raise ValueError("capture_at timestamps must be non-negative numbers.")
+        try:
+            val = float(item)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"Invalid capture_at timestamp: {item!r}") from exc
+        if not math.isfinite(val) or val < 0.0:
+            raise ValueError(f"capture_at timestamp must be >= 0: {item!r}")
+        times.append(val)
+    return sorted(times)
+
+
 def generate_gdscript_driver(
-    script: PlaybackScript,
+    script: PlaybackScript | None = None,
     *,
     initial_scene: str | None = None,
+    captures: list[tuple[float, str]] | None = None,
 ) -> str:
-    """Generate a self-contained Godot 4 SceneTree GDScript that replays input events."""
-    events_json = json.dumps(_expand_events(script), ensure_ascii=True)
+    """Generate a self-contained Godot 4 SceneTree GDScript for playback and/or captures."""
+    events = _expand_events(script) if script is not None else []
+    events_json = json.dumps(events, ensure_ascii=True)
+    capture_items = [{"at": float(ts), "path": out_path} for ts, out_path in (captures or [])]
+    captures_json = json.dumps(capture_items, ensure_ascii=True)
     scene_literal = json.dumps(initial_scene or "", ensure_ascii=True)
 
     return f"""extends SceneTree
 
 const INITIAL_SCENE := {scene_literal}
 const EVENTS_JSON := {json.dumps(events_json, ensure_ascii=True)}
+const CAPTURES_JSON := {json.dumps(captures_json, ensure_ascii=True)}
 
 var _events: Array = []
+var _captures: Array = []
 var _index: int = 0
+var _capture_index: int = 0
 var _wait_remaining: float = 0.0
+var _elapsed: float = 0.0
 var _initialized: bool = false
 
 
@@ -209,6 +249,13 @@ func _initialize() -> void:
 		push_error("godot-qa playback: failed to parse embedded events JSON")
 		return
 
+	var parsed_caps = JSON.parse_string(CAPTURES_JSON)
+	if typeof(parsed_caps) == TYPE_ARRAY:
+		_captures = parsed_caps
+	else:
+		push_error("godot-qa capture: failed to parse embedded captures JSON")
+		return
+
 	var target_scene := INITIAL_SCENE
 	if target_scene == "":
 		target_scene = str(ProjectSettings.get_setting("application/run/main_scene", ""))
@@ -216,6 +263,10 @@ func _initialize() -> void:
 		var err := change_scene_to_file(target_scene)
 		if err != OK:
 			push_error("godot-qa playback: failed to load initial scene: " + target_scene)
+
+	if _captures.size() > 0:
+		RenderingServer.frame_post_draw.connect(_on_frame_post_draw)
+
 	_initialized = true
 	print("[godot-qa-playback] loaded ", _events.size(), " atomic event(s)")
 
@@ -223,6 +274,8 @@ func _initialize() -> void:
 func _process(delta: float) -> bool:
 	if not _initialized:
 		return false
+
+	_elapsed += delta
 
 	if _wait_remaining > 0.0:
 		_wait_remaining -= delta
@@ -256,6 +309,30 @@ func _process(delta: float) -> bool:
 	return false
 
 
+func _on_frame_post_draw() -> void:
+	if not _initialized or _capture_index >= _captures.size():
+		return
+	while _capture_index < _captures.size():
+		var cap: Dictionary = _captures[_capture_index]
+		if _elapsed < float(cap.get("at", 0.0)):
+			break
+		_capture_index += 1
+		var out_path := str(cap.get("path", ""))
+		var tex := root.get_texture()
+		if tex == null:
+			push_error("godot-qa capture: viewport texture unavailable for " + out_path)
+			continue
+		var img := tex.get_image()
+		if img == null or img.is_empty():
+			push_error("godot-qa capture: empty viewport image for " + out_path)
+			continue
+		var err := img.save_png(out_path)
+		if err != OK:
+			push_error("godot-qa capture: failed to save PNG (" + str(err) + "): " + out_path)
+		else:
+			print("[godot-qa-capture] saved ", out_path)
+
+
 func _dispatch_key(key_name: String, pressed: bool) -> void:
 	var code := OS.find_keycode_from_string(key_name)
 	if code == KEY_NONE:
@@ -285,13 +362,14 @@ func _dispatch_mouse(x: float, y: float, button: String, pressed: bool) -> void:
 
 @contextmanager
 def temporary_gdscript_driver(
-    script_path: str | Path,
+    script_path: str | Path | None = None,
     *,
     initial_scene: str | None = None,
-) -> Iterator[tuple[Path, PlaybackScript]]:
-    """Validate a playback script and materialize a temporary Godot 4 SceneTree driver."""
-    parsed = load_playback_script(script_path)
-    code = generate_gdscript_driver(parsed, initial_scene=initial_scene)
+    captures: list[tuple[float, str]] | None = None,
+) -> Iterator[tuple[Path, PlaybackScript | None]]:
+    """Materialize a temporary Godot 4 SceneTree driver for playback and/or captures."""
+    parsed = load_playback_script(script_path) if script_path is not None else None
+    code = generate_gdscript_driver(parsed, initial_scene=initial_scene, captures=captures)
     with tempfile.TemporaryDirectory(prefix="godot_qa_playback_") as tmp_dir:
         driver_path = Path(tmp_dir) / "playback_driver.gd"
         driver_path.write_text(code, encoding="utf-8", newline="\n")

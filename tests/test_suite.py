@@ -191,3 +191,54 @@ def test_action_yml_suite_integration_wiring() -> None:
     assert "steps.run-suite.outputs.passed" in action_text
     assert "<!-- godot-qa-suite-report -->" in action_text
     assert "<!-- godot-qa-report -->" in action_text
+
+
+def test_suite_capture_validation_and_reporting(tmp_path: Path, monkeypatch) -> None:
+    bad_cfg = tmp_path / "bad_cap.json"
+    bad_cfg.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "tests": [{"name": "a", "headless": True, "capture_at": [0.3]}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(SuiteConfigError, match="'headless': false"):
+        load_suite_config(bad_cfg)
+
+    ok_cfg = tmp_path / "ok_cap.json"
+    ok_cfg.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "defaults": {"headless": False, "capture_dir": "screens"},
+                "tests": [{"name": "intro", "scene": "res://main.tscn", "capture_at": [0.25]}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    seen: dict[str, object] = {}
+
+    def fake_smoke(_bin, _proj, **kw):
+        seen.update(kw)
+        return SmokeCheckResult(
+            passed=True,
+            project_dir=str(tmp_path),
+            scene=kw.get("scene"),
+            godot_version="4.3.stable",
+            exit_code=0,
+            duration_seconds=0.4,
+            captured_images=[str(tmp_path / "screens" / "intro_01_000250ms.png")],
+        )
+
+    monkeypatch.setattr("godot_qa.suite.run_smoke_check", fake_smoke)
+    res = run_suite("/usr/bin/godot4", ok_cfg)
+    assert res.passed is True
+    assert seen["headless"] is False
+    assert seen["capture_at"] == [0.25]
+    assert seen["capture_prefix"] == "intro"
+    assert len(res.to_dict()["results"][0]["captured_images"]) == 1
+    md = render_suite_markdown(res)
+    assert "### Captured Screenshots" in md
+    assert "intro_01_000250ms.png" in md

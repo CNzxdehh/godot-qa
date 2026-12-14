@@ -17,7 +17,11 @@ from godot_qa.engine import (
 )
 from godot_qa.exporter import parse_export_presets, run_gated_export
 from godot_qa.models import DoctorResult
-from godot_qa.playback import PlaybackScriptError, load_playback_script
+from godot_qa.playback import (
+    PlaybackScriptError,
+    load_playback_script,
+    parse_capture_times,
+)
 from godot_qa.recorder import record_movie
 from godot_qa.reporter import render_github_annotations, write_reports
 from godot_qa.runner import run_smoke_check
@@ -72,6 +76,16 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_chk.add_argument(
         "--input-script", default=None, help="Path to declarative JSON playback script."
+    )
+    p_chk.add_argument(
+        "--capture-at",
+        default=None,
+        help="Comma-separated timestamps in seconds to capture PNGs (requires --no-headless).",
+    )
+    p_chk.add_argument(
+        "--capture-dir",
+        default=None,
+        help="Output directory for captured PNG screenshots (default: .godot-qa/captures).",
     )
     p_chk.add_argument(
         "--github-annotations",
@@ -223,23 +237,45 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if res.ok else 1
 
     if args.command == "check":
+        try:
+            capture_times = parse_capture_times(args.capture_at)
+            if capture_times and not args.no_headless:
+                raise ValueError(
+                    "Screenshot capture (--capture-at) requires a display window and cannot "
+                    "run in headless mode. Pass --no-headless (and wrap with xvfb-run on "
+                    "headless Linux)."
+                )
+        except ValueError as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 2
+
         godot_bin = _require_godot(args.godot_bin)
-        result = run_smoke_check(
-            godot_bin,
-            args.project,
-            scene=args.scene,
-            duration=args.duration,
-            fps=args.fps,
-            headless=not args.no_headless,
-            preheat=not args.no_preheat,
-            fail_on_warning=args.fail_on_warning,
-            input_script=args.input_script,
-        )
+        try:
+            result = run_smoke_check(
+                godot_bin,
+                args.project,
+                scene=args.scene,
+                duration=args.duration,
+                fps=args.fps,
+                headless=not args.no_headless,
+                preheat=not args.no_preheat,
+                fail_on_warning=args.fail_on_warning,
+                input_script=args.input_script,
+                capture_at=capture_times or None,
+                capture_dir=args.capture_dir,
+            )
+        except (FileNotFoundError, PlaybackScriptError, ValueError) as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 2
+
         write_reports(result, json_out=args.json_out, markdown_out=args.markdown_out)
         status = "PASSED" if result.passed else "FAILED"
+        cap_suffix = (
+            f" captures={len(result.captured_images)}" if result.captured_images else ""
+        )
         print(
             f"[godot-qa] {status} | errors={result.error_count} warnings={result.warning_count} "
-            f"exit={result.exit_code} duration={result.duration_seconds:.2f}s"
+            f"exit={result.exit_code} duration={result.duration_seconds:.2f}s{cap_suffix}"
         )
         if args.github_annotations:
             for annotation in render_github_annotations(result, repo_root=Path.cwd()):

@@ -157,3 +157,88 @@ jobs:
           assert "main-playback" in md and "secondary-scene" in md
           print("Real Godot 4.3 multi-scene suite Action verified.")
           EOF
+      - name: Run real Godot 4.3-stable screenshot capture CLI & suite test (Ubuntu xvfb)
+        if: ${{ matrix.os == 'ubuntu-latest' }}
+        shell: bash
+        env:
+          GODOT_BIN: ${{ steps.qa.outputs.godot-bin }}
+        run: |
+          if ! command -v xvfb-run >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y xvfb
+          fi
+          xvfb-run -a python -m godot_qa.cli check \
+            --project ./examples/demo_project \
+            --scene res://main.tscn \
+            --no-headless \
+            --no-preheat \
+            --input-script ./examples/demo_project/playback.json \
+            --duration 1.5 \
+            --capture-at 0.3,0.9 \
+            --capture-dir ./ci-captures \
+            --godot-bin "$GODOT_BIN" \
+            --json-out demo-capture-report.json
+          python - << 'EOF'
+          import json
+          from pathlib import Path
+
+          cfg = {
+              "version": 1,
+              "project_path": str(Path("examples/demo_project").resolve()),
+              "defaults": {
+                  "duration": 1.2,
+                  "fps": 30,
+                  "headless": False,
+                  "preheat": False,
+                  "capture_dir": str(Path("ci-suite-captures").resolve()),
+              },
+              "tests": [
+                  {
+                      "name": "main-capture",
+                      "scene": "res://main.tscn",
+                      "capture_at": [0.3],
+                  }
+              ],
+          }
+          Path("ci-capture-suite.json").write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+          EOF
+          xvfb-run -a python -m godot_qa.cli suite \
+            --config ./ci-capture-suite.json \
+            --godot-bin "$GODOT_BIN" \
+            --json-out demo-capture-suite-report.json \
+            --markdown-out demo-capture-suite-report.md
+      - name: Verify real Godot non-black PNG screenshot captures (Ubuntu xvfb)
+        if: ${{ matrix.os == 'ubuntu-latest' }}
+        shell: bash
+        run: |
+          python - << 'EOF'
+          import json
+          from pathlib import Path
+          from godot_qa.visual_diff import decode_png_rgba
+
+          def assert_valid_non_black(png_path: str) -> None:
+              p = Path(png_path)
+              assert p.is_file(), f"Missing PNG: {p}"
+              width, height, rgba = decode_png_rgba(p)
+              assert width > 0 and height > 0, (width, height)
+              has_non_black = any(
+                  rgba[i] > 0 or rgba[i + 1] > 0 or rgba[i + 2] > 0
+                  for i in range(0, len(rgba), 4)
+              )
+              assert has_non_black, f"Captured PNG is completely black: {p}"
+
+          report = json.loads(Path("demo-capture-report.json").read_text(encoding="utf-8"))
+          assert report["passed"] is True, report
+          assert len(report["captured_images"]) == 2, report
+          for path_str in report["captured_images"]:
+              assert_valid_non_black(path_str)
+
+          suite = json.loads(Path("demo-capture-suite-report.json").read_text(encoding="utf-8"))
+          assert suite["passed"] is True, suite
+          caps = suite["results"][0]["captured_images"]
+          assert len(caps) == 1, suite
+          assert_valid_non_black(caps[0])
+          md = Path("demo-capture-suite-report.md").read_text(encoding="utf-8")
+          assert "### Captured Screenshots" in md
+          print("Real Godot 4.3 non-black screenshot capture verified under xvfb.")
+          EOF
